@@ -1,0 +1,60 @@
+name: Smithers Cloud CI
+description: Delegate a GitHub check to Smithers Cloud (Plue) and mirror its result in GitHub Actions.
+author: Smithers
+
+branding:
+  icon: check-circle
+  color: purple
+
+inputs:
+  token:
+    description: Smithers Cloud API token with permission to dispatch workflows in the target repository.
+    required: true
+  api-url:
+    description: Smithers Cloud API origin.
+    required: false
+    default: https://api.jjhub.tech
+  repository:
+    description: Cloud repository to run (owner/name). Defaults to GITHUB_REPOSITORY.
+    required: false
+    default: ''
+  workflow:
+    description: Smithers workflow name to dispatch.
+    required: false
+    default: CI
+  ref:
+    description: Bookmark or branch to run. Defaults to the PR head branch or GITHUB_REF_NAME.
+    required: false
+    default: ''
+  inputs-json:
+    description: Optional JSON object passed as workflow_dispatch inputs.
+    required: false
+    default: '{}'
+  sha:
+    description: Expected tested commit. Defaults to the GitHub event commit (PR head for pull_request). A mismatch fails and cancels the Cloud run.
+    required: false
+    default: ''
+  wait:
+    description: Wait for the Cloud run to finish and fail this job when it fails.
+    required: false
+    default: 'true'
+  timeout-minutes:
+    description: Maximum time to wait for the Cloud run.
+    required: false
+    default: '60'
+  poll-seconds:
+    description: Seconds between status requests while waiting.
+    required: false
+    default: '15'
+
+outputs:
+  run-id:
+    description: Smithers Cloud workflow run ID.
+  run-url:
+    description: Smithers Cloud workflow run URL.
+  status:
+    description: Final Smithers Cloud run status, when wait is enabled.
+
+runs:
+  using: node24
+  main: dist/index.js
