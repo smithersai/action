@@ -2,6 +2,14 @@
 
 `smithersai/action` dispatches a repository workflow on Smithers Cloud (the Plue service at `api.jjhub.tech`), follows its durable run, and fails the GitHub job if Cloud CI fails. Build and test commands execute on Cloud runners. The GitHub runner only dispatches and monitors the run; it still needs to be able to start a GitHub Actions job.
 
+## How `smithersai/action` fits in the Smithers ecosystem
+
+`smithersai/action` is the GitHub Actions bridge into the [Smithers ecosystem](https://smithers.sh):
+
+- **Smithers ([smithers.sh](https://smithers.sh), `smithersai/smithers`):** Runs durable TypeScript and VibeLang workflows, build-system caching (`smthrs`), approvals, and Cloud MCP on Smithers Cloud. `smithersai/action` triggers those Cloud workflows from GitHub events and mirrors their terminal verdict back into GitHub status checks.
+- **Smithers CI ([ci.smithers.sh](https://ci.smithers.sh), `smithersai/smithers-ci`):** Provides kernel-recorded incremental CI, replay parity, generated cached workflows, and Lighthouse backpressure audits that can execute inside those Cloud runs.
+- **VibeLang ([vibelang.sh](https://vibelang.sh), `smithersai/vibelang`) & Hub (`smithersai/hub`):** Power the language layer for `.vibe` workflows and the Layer 1 content-addressed VCS/sandbox substrate underneath Smithers Cloud.
+
 ## Usage
 
 Connect and synchronize your source repository in Smithers Cloud first. The Cloud repository slug may differ from its GitHub slug. Give a dedicated automation token workflow write access and save it as the GitHub repository secret `SMITHERS_CI_TOKEN`.
@@ -20,39 +28,53 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
-      - uses: smithersai/action@main # Pin the published commit for reproducible CI.
+      - uses: smithersai/action@main # Pin a published tag or commit SHA for reproducible CI.
         with:
           token: ${{ secrets.SMITHERS_CI_TOKEN }}
           repository: ${{ vars.SMITHERS_CI_REPOSITORY }}
           workflow: CI
 ```
 
-Declare `on.manualDispatch()` on the Cloud workflow. The action calls `POST /api/repos/{owner}/{repo}/workflows/{name}/dispatch` with `{ref, inputs}`, then reads `GET /api/repos/{owner}/{repo}/runs/{id}`. It does not upload code, configure mirrors, create repositories, or deploy your service.
+Declare `on.manualDispatch()` on the Cloud workflow. The action calls `POST /api/repos/{owner}/{repo}/workflows/{name}/dispatch` with `{ref, inputs}`, then polls `GET /api/repos/{owner}/{repo}/runs/{id}`. It does not upload code, configure mirrors, create repositories, or deploy your service.
 
-The action verifies `trigger_commit_sha` against the GitHub event commit. For `pull_request`, this is the PR head SHA and branch, not the generated merge commit. Synchronize that branch to Cloud before dispatch. Fork PRs require an explicitly configured source synchronization and credential policy; GitHub normally withholds secrets on fork events. Do not switch to `pull_request_target` to bypass that restriction.
+The action verifies `trigger_commit_sha` against the GitHub event commit. For `pull_request`, this is the PR head SHA and branch (`pull_request.head.sha` from `GITHUB_EVENT_PATH`), not the generated merge commit. Synchronize that branch to Cloud before dispatch. Fork PRs require an explicitly configured source synchronization and credential policy; GitHub normally withholds secrets on fork events. Do not switch to `pull_request_target` to bypass that restriction.
 
 ## Inputs
 
 | Input | Default | Purpose |
 | --- | --- | --- |
-| `token` | required | Cloud API automation token |
-| `api-url` | `https://api.jjhub.tech` | HTTPS API origin (`/api` suffix also accepted) |
-| `repository` | `github.repository` | Connected Cloud `owner/name` |
-| `workflow` | `CI` | Workflow name |
-| `ref` | PR head branch or `github.ref_name` | Cloud bookmark to execute |
-| `sha` | GitHub event commit (PR head SHA) | Expected immutable tested commit |
-| `inputs-json` | `{}` | JSON object of manual-dispatch inputs |
-| `wait` | `true` | Wait for completion and propagate failure |
-| `timeout-minutes` | `60` | Overall dispatch/monitoring deadline, at most 350 |
-| `poll-seconds` | `15` | Poll interval, at most 300 |
+| `token` | required | Cloud API automation token with workflow write access |
+| `api-url` | `https://api.jjhub.tech` | HTTPS API origin (`/api` or `/api/` suffix accepted; no credentials, query, or hash) |
+| `repository` | `GITHUB_REPOSITORY` | Connected Cloud `owner/name` |
+| `workflow` | `CI` | Workflow name to dispatch |
+| `ref` | PR head branch, `GITHUB_REF_NAME`, or `main` | Cloud bookmark or branch to execute |
+| `sha` | GitHub event commit (PR head SHA for `pull_request`) | Expected immutable commit ID (40-char SHA-1 or 64-char SHA-256) |
+| `inputs-json` | `{}` | JSON object of `workflow_dispatch` inputs |
+| `wait` | `true` | Wait for completion and fail the job unless status is `success` (`true` or `false`) |
+| `timeout-minutes` | `60` | Overall dispatch and monitoring deadline (`> 0` and `<= 350`) |
+| `poll-seconds` | `15` | Poll interval while waiting (`> 0` and `<= 300`) |
 
-Set the GitHub job timeout a few minutes above the action timeout to allow cancellation cleanup. Timeouts, interrupted monitoring, stale revisions, and API errors fail the job and attempt to cancel any active run. Dispatch requests are never retried automatically because the API does not offer an idempotency key.
+## Outputs
 
-Outputs: `run-id`, `run-url` (the authenticated Cloud run API URL), and `status`. `wait: false` verifies the run revision and returns its current status; a queued run is **not** proof that CI passed. Use the default wait mode for required checks.
+| Output | Value |
+| --- | --- |
+| `run-id` | Smithers Cloud workflow run ID |
+| `run-url` | Authenticated Cloud run API URL (`<api-url>/api/repos/<repository>/runs/<run-id>`) |
+| `status` | Run status (`queued`, `pending`, `running`, `waiting`, `blocked`, `success`, `failure`, `cancelled`, or `error`) |
+
+The action also appends the run link and status to `GITHUB_STEP_SUMMARY`. `wait: false` verifies `trigger_commit_sha` and returns the current status; a queued run is **not** proof that CI passed. Use the default `wait: true` mode for required checks.
+
+## Failure and cancellation behavior
+
+Set the GitHub job `timeout-minutes` a few minutes above the action's `timeout-minutes` so cancellation cleanup can complete:
+
+- **Automatic cancellation:** On timeout, `SIGINT`/`SIGTERM`, commit SHA mismatch, API errors, or unrecognized run statuses while a run is still non-terminal, the action posts `POST /api/repos/{owner}/{repo}/runs/{id}/cancel` with an independent 10-second cleanup timeout before failing the job.
+- **No blind dispatch retries:** `POST .../dispatch` is never retried automatically because the API does not expose an idempotency key.
+- **Actionable diagnostics without secret leaks:** The token is masked via `::add-mask::` and redacted from error messages, HTTP redirects are rejected (`redirect: "error"`), and HTTP error response bodies are never printed. HTTP `401`/`403` points to token/permission checks, HTTP `404` points to repository/workflow name checks, and a dispatch returning zero or multiple runs fails immediately with a reminder to declare `on.manualDispatch()`.
 
 ## Development
 
-Requires Node 24. No dependency install or bundling step is needed: `dist/index.js` is the source and runtime artifact.
+Requires Node.js `>=24` (`runs.using: node24`). No dependency install or bundling step is needed: [`dist/index.js`](dist/index.js) is the reviewed source and runtime artifact.
 
 ```sh
 npm test
