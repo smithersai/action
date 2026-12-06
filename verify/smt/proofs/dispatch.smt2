@@ -1,0 +1,12 @@
+; Explicit token required regardless of ambient OIDC or SHA override.
+(declare-const token Bool)
+(declare-const oidc Bool)
+(declare-const pr Bool)
+(declare-const sameRepo Bool)
+(declare-const privileged Bool)
+(declare-const validSha Bool)
+(define-fun dispatch () Bool (and token validSha (not privileged) (or (not pr) sameRepo)))
+(assert dispatch)
+(check-sat)
+(assert (or (and oidc (not token)) privileged (and pr (not sameRepo)) (not validSha)))
+(check-sat)

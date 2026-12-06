@@ -1,0 +1,7 @@
+name = "action"
+defaultTargets = ["oracle"]
+[[lean_lib]]
+name = "Policy"
+[[lean_exe]]
+name = "oracle"
+root = "Main"

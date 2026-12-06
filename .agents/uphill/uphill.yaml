@@ -1,0 +1,7 @@
+action:
+  title: Action safety
+  run: bash .agents/uphill/check.sh
+  audit:
+    description: Keep runtime and trust boundary inventory synchronized.
+  pins:
+    description: Keep source and SMT artifacts synchronized.

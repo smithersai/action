@@ -7,7 +7,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 function configuration(env) {
   const input = (key, fallback = '') => (env[`INPUT_${key.toUpperCase()}`] || fallback).trim();
   const token = input('token');
-  if (!token) throw new Error('Set the token input to a Smithers Cloud workflow-write token.');
+  if (!token || /[\r\n]/.test(token)) throw new Error('Set the token input to a Smithers Cloud workflow-write token.');
   const api = new URL(input('api-url', 'https://api.jjhub.tech'));
   if (api.protocol !== 'https:' || api.username || api.password || api.search || api.hash || !['/', '/api', '/api/'].includes(api.pathname)) {
     throw new Error('api-url must be an HTTPS origin, optionally ending in /api, without credentials or a query.');
@@ -17,15 +17,22 @@ function configuration(env) {
     throw new Error('repository must be the connected Smithers Cloud owner/name.');
   }
   const workflow = input('workflow', 'CI');
+  if (!workflow || workflow === '.' || workflow === '..') throw new Error('Invalid workflow name.');
   const ref = input('ref', env.GITHUB_HEAD_REF || env.GITHUB_REF_NAME || 'main');
   let sha = input('sha', env.GITHUB_SHA);
-  if (env.GITHUB_EVENT_NAME === 'pull_request' && env.GITHUB_EVENT_PATH && !input('sha')) {
+  if (env.GITHUB_EVENT_NAME === 'pull_request_target') throw new Error('Privileged PR events are unsupported.');
+  if (env.GITHUB_EVENT_NAME === 'pull_request') {
+    if (!env.GITHUB_EVENT_PATH) throw new Error('Missing PR event.');
     const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
-    sha = event.pull_request?.head?.sha || '';
+    const head = event.pull_request?.head;
+    if (!env.GITHUB_REPOSITORY || head?.repo?.full_name !== env.GITHUB_REPOSITORY) throw new Error('Untrusted PR repository.');
+    sha = input('sha') || head.sha;
     if (!sha) throw new Error('The pull_request event has no head SHA.');
   }
-  if (sha && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha)) throw new Error('sha must be a full commit object ID.');
-  const inputs = JSON.parse(input('inputs-json', '{}'));
+  if (typeof sha !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha)) throw new Error('sha must be a full commit object ID.');
+  let inputs;
+  try { inputs = JSON.parse(input('inputs-json', '{}')); }
+  catch { throw new Error('Invalid inputs-json.'); }
   if (!inputs || Array.isArray(inputs) || typeof inputs !== 'object') throw new Error('inputs-json must be a JSON object.');
   const wait = input('wait', 'true');
   if (!['true', 'false'].includes(wait)) throw new Error('wait must be true or false.');
@@ -49,7 +56,7 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
   const request = async (path, method = 'GET', body, cleanup = false) => {
     const remaining = deadline - now();
     if (!cleanup && remaining <= 0) throw new Error('Timed out waiting for Smithers Cloud.');
-    const timeout = AbortSignal.timeout(cleanup ? 10000 : Math.max(1, Math.min(30000, remaining)));
+    const timeout = AbortSignal.timeout(cleanup ? 10000 : Math.max(1, Math.min(30000, Math.ceil(remaining))));
     const response = await fetchImpl(config.base + path, {
       method, redirect: 'error',
       headers: { authorization: `Bearer ${config.token}`, accept: 'application/json', 'content-type': 'application/json' },
@@ -62,12 +69,14 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
         response.status === 401 || response.status === 403 ? ' Verify the Cloud token and repository write access.' : '';
       throw new Error(`Smithers Cloud ${method} returned HTTP ${response.status}.${hint}`);
     }
-    return response.status === 204 ? null : response.json();
+    if (response.status === 204) return null;
+    try { return await response.json(); }
+    catch { throw new Error('Invalid Cloud JSON response.'); }
   };
 
   let id;
   let terminal = false;
-  let status = 'queued';
+  let status = 'unknown';
   try {
     const dispatched = await request(`/workflows/${encodeURIComponent(config.workflow)}/dispatch`, 'POST', { ref: config.ref, inputs: config.inputs });
     if (!Array.isArray(dispatched.runs) || dispatched.runs.length !== 1) {
@@ -82,11 +91,12 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
     for (;;) {
       const current = await request(`/runs/${id}`);
       if (current.id !== id) throw new Error('Run status response has a different run ID.');
-      status = current.status;
-      terminal = ['success', 'failure', 'cancelled', 'error'].includes(status);
-      if (config.sha && current.trigger_commit_sha?.toLowerCase() !== config.sha) {
+      status = 'unknown';
+      terminal = ['success', 'failure', 'cancelled', 'error'].includes(current.status);
+      if (!config.sha || typeof current.trigger_commit_sha !== 'string' || current.trigger_commit_sha.toLowerCase() !== config.sha) {
         throw new Error('Cloud run does not match the expected GitHub commit. Synchronize that revision before dispatching.');
       }
+      status = current.status;
       if (!terminal && !['queued', 'pending', 'running', 'waiting', 'blocked'].includes(status)) {
         throw new Error('Cloud returned an unrecognized run status.');
       }
@@ -132,7 +142,7 @@ async function main() {
 
 if (require.main === module) {
   main().catch(error => {
-    const token = process.env.INPUT_TOKEN;
+    const token = process.env.INPUT_TOKEN?.trim();
     const message = token ? String(error.message).split(token).join('[REDACTED]') : String(error.message);
     console.error(`::error::${escapeCommand(message)}`);
     process.exitCode = 1;

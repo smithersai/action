@@ -1,0 +1,5 @@
+action:
+  audit:
+    "*": { baseline: pass }
+  pins:
+    "*": { baseline: pass }

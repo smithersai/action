@@ -37,7 +37,7 @@ jobs:
 
 Declare `on.manualDispatch()` on the Cloud workflow. The action calls `POST /api/repos/{owner}/{repo}/workflows/{name}/dispatch` with `{ref, inputs}`, then polls `GET /api/repos/{owner}/{repo}/runs/{id}`. It does not upload code, configure mirrors, create repositories, or deploy your service.
 
-The action verifies `trigger_commit_sha` against the GitHub event commit. For `pull_request`, this is the PR head SHA and branch (`pull_request.head.sha` from `GITHUB_EVENT_PATH`), not the generated merge commit. Synchronize that branch to Cloud before dispatch. Fork PRs require an explicitly configured source synchronization and credential policy; GitHub normally withholds secrets on fork events. Do not switch to `pull_request_target` to bypass that restriction.
+The action verifies `trigger_commit_sha` against the GitHub event commit. For `pull_request`, this is the PR head SHA and branch (`pull_request.head.sha` from `GITHUB_EVENT_PATH`), not the generated merge commit. Synchronize that branch to Cloud before dispatch. The action rejects fork PRs and pull_request_target events, even with an explicit SHA. Keep credentials out of untrusted jobs.
 
 ## Inputs
 
@@ -80,3 +80,23 @@ Requires Node.js `>=24` (`runs.using: node24`). No dependency install or bundlin
 npm test
 npm run check
 ```
+
+## Verification, testing, safety audit and benchmarks
+
+Run `bash scripts/all.sh` with Node 24, Python 3, Z3 and elan.
+Cloudflare measurements below are from a single Node 24.22.2 run.
+Timing varies by host. Any result mismatch fails the benchmark.
+
+| Gate | Observed |
+| --- | --- |
+| Node tests | 23 passed |
+| Lean 4.35.0 | 2 modules, 3 theorems on single-poll acceptance |
+| Z3 | 3 satisfiable models with unsatisfiable counterexamples, 2 production files pinned |
+| [Safety audit](SAFETY.md) | 8 entries, zero drift |
+| Differential fuzz | 20,000 Lean comparisons and 20,000 malformed SHA checks |
+| Configuration, ns (median / p95 / p99 / IQR) | 2824 / 6740 / 20170 / 1312 |
+| Command escaping, ns (median / p95 / p99 / IQR) | 4897 / 10556 / 109273 / 2393 |
+
+The benchmark isolates first calls and alternates the warm sample order.
+The proofs model policy decisions. Review the JavaScript correspondence
+when updating pins. The fuzzer treats a request to sleep as an incomplete poll.
