@@ -12,7 +12,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26.15.1
       - run: UPHILL_METRICS="$RUNNER_TEMP/metrics" bash .agents/uphill/check.sh
       - uses: oven-sh/setup-bun@v2
       - uses: wevm/uphill@main
