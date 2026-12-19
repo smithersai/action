@@ -1,6 +1,26 @@
 # Smithers Cloud GitHub Action
 
-`smithersai/action` dispatches a repository workflow on Smithers Cloud (the Plue service at `api.jjhub.tech`), follows its durable run, and fails the GitHub job if Cloud CI fails. Build and test commands execute on Cloud runners. The GitHub runner only dispatches and monitors the run; it still needs to be able to start a GitHub Actions job.
+<pre align="center">
+███████╗███╗   ███╗██╗████████╗██╗  ██╗███████╗██████╗ ███████╗
+██╔════╝████╗ ████║██║╚══██╔══╝██║  ██║██╔════╝██╔══██╗██╔════╝
+███████╗██╔████╔██║██║   ██║   ███████║█████╗  ██████╔╝███████╗
+╚════██║██║╚██╔╝██║██║   ██║   ██╔══██║██╔══╝  ██╔══██╗╚════██║
+███████║██║ ╚═╝ ██║██║   ██║   ██║  ██║███████╗██║  ██║███████║
+╚══════╝╚═╝     ╚═╝╚═╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚══════╝
+</pre>
+
+<p align="center"><strong>Run builds on Smithers Cloud and report the result to GitHub.</strong></p>
+
+<p align="center">
+  <a href="#usage">Usage</a> ·
+  <a href="#inputs">Inputs</a> ·
+  <a href="#outputs">Outputs</a> ·
+  <a href="#failure-and-cancellation-behavior">Failure and cancellation behavior</a>
+</p>
+
+## Overview
+
+`smithersai/action` dispatches a repository workflow on Smithers Cloud (the Plue service at `api.jjhub.tech`), follows its durable run, and fails the GitHub job if Cloud CI fails. Build and test commands execute on Cloud runners. GitHub must still be able to start the Actions job. Its runner only dispatches the workflow and monitors the result.
 
 ## How `smithersai/action` fits in the Smithers ecosystem
 
