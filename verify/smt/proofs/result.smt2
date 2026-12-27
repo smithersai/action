@@ -1,11 +1,13 @@
 (declare-const wait Bool)
+(declare-const now Real)
+(declare-const deadline Real)
 (declare-const id Int)
 (declare-const returned Int)
 (declare-const shaMatch Bool)
 (declare-const status String)
 (define-fun live () Bool (or (= status "waiting") (= status "blocked") (= status "running") (= status "pending") (= status "queued")))
-(assert (and (> id 0) (<= id 9007199254740991) (= id returned) shaMatch
+(assert (and (< now deadline) (> id 0) (<= id 9007199254740991) (= id returned) shaMatch
              (or (= status "success") (and live (not wait)))))
 (check-sat)
-(assert (or (distinct id returned) (not shaMatch) (and wait (distinct status "success"))))
+(assert (or (>= now deadline) (distinct id returned) (not shaMatch) (and wait (distinct status "success"))))
 (check-sat)
