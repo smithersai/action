@@ -104,13 +104,13 @@ npm run check
 ## Verification, testing, safety audit and benchmarks
 
 Run `bash scripts/all.sh` with Node 24, Python 3, Z3 and elan.
-Cloudflare measurements below are from a single Node 24.22.2 run.
+Benchmark timings below are from a single Node 24.22.2 run on Cloudflare.
 Timing varies by host. Any result mismatch fails the benchmark.
 
 | Gate | Observed |
 | --- | --- |
-| Node tests | 24 passed |
-| Lean 4.35.0 | 2 modules, 4 theorems on single-poll acceptance |
+| Node tests | 28 passed |
+| Lean 4.35.0 | 2 modules, 5 theorems on single-poll acceptance |
 | Z3 | 3 satisfiable models with unsatisfiable counterexamples, 2 production files pinned |
 | [Safety audit](SAFETY.md) | 8 entries, zero drift |
 | Differential fuzz | 20,000 Lean comparisons and 20,000 malformed SHA checks |

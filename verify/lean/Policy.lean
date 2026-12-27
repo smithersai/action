@@ -19,6 +19,13 @@ theorem listedNonSuccessStatus (w : Bool) (r : String)
   simp at h
   rcases h with h | h | h | h | h <;> subst r <;> cases w <;> decide
 
+theorem acceptanceIff (i s w : Bool) (r : String) :
+    accept i s w r = true ↔
+      i = true ∧ s = true ∧ (r = "success" ∨
+        (w = false ∧ r ∈ ["queued", "pending", "running", "waiting", "blocked"])) := by
+  simp [accept, and_assoc]
+
+#print axioms acceptanceIff
 #print axioms listedNonSuccessStatus
 #print axioms identity
 #print axioms requiredCheck
