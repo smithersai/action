@@ -60,7 +60,9 @@ test('cancels a stale queued revision', async () => {
 });
 test('wait=false verifies the revision but does not claim completion', async () => {
   const stub = server([dispatch, status('queued')]);
-  assert.equal((await run(config({ wait: false }), stub)).status, 'queued');
+  const outputs = {};
+  assert.equal((await run(config({ wait: false }), { ...stub, output: (k, v) => { outputs[k] = v; } })).status, 'queued');
+  assert.equal(outputs.status, 'queued');
   assert.equal(stub.calls.length, 2);
 });
 test('times out and cancels its run', async () => {

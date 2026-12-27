@@ -53,7 +53,7 @@ outputs:
   run-url:
     description: Smithers Cloud workflow run URL.
   status:
-    description: Final Smithers Cloud run status, when wait is enabled.
+    description: Last observed Smithers Cloud run status. The run may still be pending when wait is false.
 
 runs:
   using: node24
