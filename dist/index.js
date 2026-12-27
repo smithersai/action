@@ -97,12 +97,12 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
       if (!config.sha || typeof current.trigger_commit_sha !== 'string' || current.trigger_commit_sha.toLowerCase() !== config.sha) {
         throw new Error('Cloud run does not match the expected GitHub commit. Synchronize that revision before dispatching.');
       }
-      status = current.status;
-      if (!terminal && !['queued', 'pending', 'running', 'waiting', 'blocked'].includes(status)) {
+      if (!terminal && !['queued', 'pending', 'running', 'waiting', 'blocked'].includes(current.status)) {
         throw new Error('Cloud returned an unrecognized run status.');
       }
       // A response can finish decoding after its request timer expires.
       if (now() >= deadline) throw new Error('Timed out waiting for Smithers Cloud.');
+      status = current.status;
       output('status', status);
       if (terminal || !config.wait) break;
       await sleep(Math.min(config.pollMs, deadline - now()), undefined, { signal });

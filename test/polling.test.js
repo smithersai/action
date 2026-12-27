@@ -322,6 +322,7 @@ for (const wait of [true, false]) {
       }, noContent);
       await assert.rejects(run(config({ timeoutMs: 100, wait }), h.deps), /Timed out/);
       assert.deepEqual(h.statuses(), []);
+      assert.deepEqual(h.summaries, [`Smithers Cloud run [42](${BASE}/runs/42) — unknown\n`]);
       assert.deepEqual(h.sleeps, []);
       assert.deepEqual(h.routes(), status === 'running' ? [DISPATCH, STATUS, CANCEL] : [DISPATCH, STATUS]);
     });
