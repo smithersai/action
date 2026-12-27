@@ -109,8 +109,8 @@ Timing varies by host. Any result mismatch fails the benchmark.
 
 | Gate | Observed |
 | --- | --- |
-| Node tests | 23 passed |
-| Lean 4.35.0 | 2 modules, 3 theorems on single-poll acceptance |
+| Node tests | 24 passed |
+| Lean 4.35.0 | 2 modules, 4 theorems on single-poll acceptance |
 | Z3 | 3 satisfiable models with unsatisfiable counterexamples, 2 production files pinned |
 | [Safety audit](SAFETY.md) | 8 entries, zero drift |
 | Differential fuzz | 20,000 Lean comparisons and 20,000 malformed SHA checks |

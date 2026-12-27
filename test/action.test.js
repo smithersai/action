@@ -43,6 +43,16 @@ test('never accepts a successful run of a different commit', async () => {
   const stub = server([dispatch, { body: { id: 42, status: 'success', trigger_commit_sha: 'b'.repeat(40) } }]);
   await assert.rejects(run(config(), stub), /expected GitHub commit/);
 });
+test('a later poll with a different run ID cancels only the dispatched run', async () => {
+  const switched = { body: { ...status('success').body, id: 99 } };
+  const stub = server([dispatch, status('queued'), switched, { status: 204 }]);
+  await assert.rejects(run(config(), stub), /different run ID/);
+  assert.deepEqual(stub.calls.slice(1).map(({ method, url }) => [method, url]), [
+    ['GET', config().base + '/runs/42'],
+    ['GET', config().base + '/runs/42'],
+    ['POST', config().base + '/runs/42/cancel'],
+  ]);
+});
 test('cancels a stale queued revision', async () => {
   const stub = server([dispatch, { body: { id: 42, status: 'queued', trigger_commit_sha: '' } }, { status: 204 }]);
   await assert.rejects(run(config(), stub), /expected GitHub commit/);
