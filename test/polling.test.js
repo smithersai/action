@@ -110,6 +110,22 @@ test('an ambiguous multi-run dispatch is rejected without adopting either run', 
   assert.deepEqual(h.outputs, []);
 });
 
+test('a missing dispatch result explains how to check the workflow', async () => {
+  for (const reply of [noContent, json(null), json({ runs: [null] })]) {
+    const h = harness(reply);
+    await assert.rejects(run(config(), h.deps), /exactly one run.*manualDispatch/);
+    assert.deepEqual(h.routes(), [DISPATCH]);
+    assert.deepEqual([h.outputs, h.summaries], [[], []]);
+  }
+});
+
+test('an empty status response cancels the known run and reports the missing status', async () => {
+  const h = harness(dispatched(), noContent, noContent);
+  await assert.rejects(run(config(), h.deps), /missing run status/i);
+  assert.deepEqual(h.routes(), [DISPATCH, STATUS, CANCEL]);
+  assert.deepEqual(h.statuses(), []);
+});
+
 test('an invalid run ID never reaches a URL, output, or summary', async () => {
   const h = harness(dispatched('42/../../other'));
   await assert.rejects(run(config(), h.deps), /invalid run ID/);
@@ -297,12 +313,20 @@ test('a dispatch that consumes the deadline cancels without polling', async () =
   assert.deepEqual(h.routes(), [DISPATCH, CANCEL]);
 });
 
-test('an active status arriving at the deadline times out without sleeping', async () => {
-  const h = harness(dispatched(), () => { h.clock = 100; return state('running')(); }, noContent);
-  await assert.rejects(run(config({ timeoutMs: 100 }), h.deps), /Timed out/);
-  assert.deepEqual(h.sleeps, []);
-  assert.deepEqual(h.routes(), [DISPATCH, STATUS, CANCEL]);
-});
+for (const wait of [true, false]) {
+  for (const status of ['running', 'success']) {
+    test(`a late ${status} response times out with wait=${wait}`, async () => {
+      const h = harness(dispatched(), () => {
+        h.clock = 100;
+        return state(status)();
+      }, noContent);
+      await assert.rejects(run(config({ timeoutMs: 100, wait }), h.deps), /Timed out/);
+      assert.deepEqual(h.statuses(), []);
+      assert.deepEqual(h.sleeps, []);
+      assert.deepEqual(h.routes(), status === 'running' ? [DISPATCH, STATUS, CANCEL] : [DISPATCH, STATUS]);
+    });
+  }
+}
 
 test('request timeouts respect the remaining deadline while cleanup gets its own', async t => {
   const limits = [];

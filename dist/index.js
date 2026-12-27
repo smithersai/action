@@ -79,7 +79,7 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
   let status = 'unknown';
   try {
     const dispatched = await request(`/workflows/${encodeURIComponent(config.workflow)}/dispatch`, 'POST', { ref: config.ref, inputs: config.inputs });
-    if (!Array.isArray(dispatched.runs) || dispatched.runs.length !== 1) {
+    if (!Array.isArray(dispatched?.runs) || dispatched.runs.length !== 1 || !dispatched.runs[0]) {
       throw new Error('Dispatch must return exactly one run. Ensure the workflow declares on.manualDispatch().');
     }
     id = dispatched.runs[0].id ?? dispatched.runs[0].workflow_run_id;
@@ -90,6 +90,7 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
     log(`Smithers Cloud run ${id}: ${url}`);
     for (;;) {
       const current = await request(`/runs/${id}`);
+      if (current == null) throw new Error('Missing run status in the Smithers Cloud response.');
       if (current.id !== id) throw new Error('Run status response has a different run ID.');
       status = 'unknown';
       terminal = ['success', 'failure', 'cancelled', 'error'].includes(current.status);
@@ -100,9 +101,10 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
       if (!terminal && !['queued', 'pending', 'running', 'waiting', 'blocked'].includes(status)) {
         throw new Error('Cloud returned an unrecognized run status.');
       }
+      // A response can finish decoding after its request timer expires.
+      if (now() >= deadline) throw new Error('Timed out waiting for Smithers Cloud.');
       output('status', status);
       if (terminal || !config.wait) break;
-      if (now() >= deadline) throw new Error('Timed out waiting for Smithers Cloud.');
       await sleep(Math.min(config.pollMs, deadline - now()), undefined, { signal });
     }
     if (terminal && status !== 'success') throw new Error(`Smithers Cloud run ${id} finished with status ${status}.`);

@@ -86,6 +86,8 @@ The action also appends the run link and status to `GITHUB_STEP_SUMMARY`. `wait:
 
 ## Failure and cancellation behavior
 
+The deadline includes dispatch and the first status check, even with `wait: false`. A response received at or after the deadline fails the action. If Cloud reports a finished run in that response, the action leaves it alone. Otherwise it attempts to cancel the active run.
+
 Set the GitHub job `timeout-minutes` a few minutes above the action's `timeout-minutes` so cancellation cleanup can complete:
 
 - **Automatic cancellation:** On timeout, `SIGINT`/`SIGTERM`, commit SHA mismatch, API errors, or unrecognized run statuses while a run is still non-terminal, the action posts `POST /api/repos/{owner}/{repo}/runs/{id}/cancel` with an independent 10-second cleanup timeout before failing the job.
