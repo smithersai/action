@@ -1,0 +1,9 @@
+name: Smithers native documentation dependencies
+description: Check linked guide updates after a native test job succeeds.
+inputs:
+  base:
+    required: true
+    description: Full base commit ID from the push or pull request event
+runs:
+  using: node24
+  main: check.mjs

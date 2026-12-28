@@ -53,3 +53,40 @@ test('Docs: A guide edit selects its current test sources for review. Unrelated 
   await assert.rejects(checkImpact(root, {}, []), /No documentation/);
   await assert.rejects(checkImpact(root, { 'README.md': [] }, []), /Invalid test mapping/);
 });
+
+test('Docs: A missing base commit or removing an association cannot hide a test-only edit.', t => {
+  const { root, write, map } = fixture(t);
+  const git = (...args) => require('node:child_process').execFileSync('git',
+    ['-c', 'user.name=Example', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgSign=false',
+      '-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, encoding: 'utf8' }).trim();
+  const commit = () => {
+    git('add', '.');
+    git('commit', '-qm', 'fixture');
+    return git('rev-parse', 'HEAD');
+  };
+  const run = base => spawnSync(process.execPath, [join(__dirname, '../docs/native/check.mjs')], {
+    cwd: root, env: { PATH: process.env.PATH, INPUT_BASE: base }, encoding: 'utf8',
+  });
+  git('init', '-q');
+  const initial = commit();
+  mkdirSync(join(root, '.smithers'));
+  write('.smithers/doc-tests.json', JSON.stringify(map));
+  commit();
+  assert.notEqual(run(initial).status, 0);
+  write('guide.mdx', 'See tests/cli.py');
+  write('README.md', 'See tests/cli.py and tests/cli.rs');
+  const baseline = commit();
+  const added = run(initial);
+  assert.equal(added.status, 0, added.stderr);
+  assert.notEqual(run('f'.repeat(40)).status, 0);
+  assert.notEqual(run('HEAD').status, 0);
+  write('tests/cli.rs', 'assert_eq!(default_port(), 5678);');
+  write('.smithers/doc-tests.json', JSON.stringify({ 'guide.mdx': map['guide.mdx'] }));
+  commit();
+  const stale = run(baseline);
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /README.md/);
+  write('README.md', 'The default port is now 5678.');
+  commit();
+  assert.equal(run(baseline).status, 0);
+});
