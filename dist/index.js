@@ -57,11 +57,12 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
     const remaining = deadline - now();
     if (!cleanup && remaining <= 0) throw new Error('Timed out waiting for Smithers Cloud.');
     const timeout = AbortSignal.timeout(cleanup ? 10000 : Math.max(1, Math.min(30000, Math.ceil(remaining))));
+    const requestSignal = signal && !cleanup ? AbortSignal.any([signal, timeout]) : timeout;
     const response = await fetchImpl(config.base + path, {
       method, redirect: 'error',
       headers: { authorization: `Bearer ${config.token}`, accept: 'application/json', 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: signal && !cleanup ? AbortSignal.any([signal, timeout]) : timeout,
+      signal: requestSignal,
     });
     if (!response.ok) {
       // Do not print response bodies: servers/proxies can echo request secrets.
@@ -71,9 +72,17 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
     }
     if (response.status === 204) return null;
     try { return await response.json(); }
-    catch { throw new Error('Invalid Cloud JSON response.'); }
+    catch {
+      requestSignal.throwIfAborted();
+      throw new Error('Invalid Cloud JSON response.');
+    }
   };
 
+  // A secondary reporting failure must never replace the original run error.
+  const warn = message => {
+    try { log(message); } catch { /* The log stream itself may have closed. */ }
+  };
+  let failed = false;
   let id;
   let terminal = false;
   let status = 'unknown';
@@ -93,16 +102,17 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
       if (current == null) throw new Error('Missing run status in the Smithers Cloud response.');
       if (current.id !== id) throw new Error('Run status response has a different run ID.');
       status = 'unknown';
-      terminal = ['success', 'failure', 'cancelled', 'error'].includes(current.status);
+      const nextStatus = current.status;
+      terminal = ['success', 'failure', 'cancelled', 'error'].includes(nextStatus);
       if (!config.sha || typeof current.trigger_commit_sha !== 'string' || current.trigger_commit_sha.toLowerCase() !== config.sha) {
         throw new Error('Cloud run does not match the expected GitHub commit. Synchronize that revision before dispatching.');
       }
-      if (!terminal && !['queued', 'pending', 'running', 'waiting', 'blocked'].includes(current.status)) {
+      if (!terminal && !['queued', 'pending', 'running', 'waiting', 'blocked'].includes(nextStatus)) {
         throw new Error('Cloud returned an unrecognized run status.');
       }
       // A response can finish decoding after its request timer expires.
       if (now() >= deadline) throw new Error('Timed out waiting for Smithers Cloud.');
-      status = current.status;
+      status = nextStatus;
       output('status', status);
       if (terminal || !config.wait) break;
       await sleep(Math.min(config.pollMs, deadline - now()), undefined, { signal });
@@ -110,14 +120,20 @@ async function run(config, { fetchImpl = fetch, sleep = delay, now = Date.now, s
     if (terminal && status !== 'success') throw new Error(`Smithers Cloud run ${id} finished with status ${status}.`);
     return { id, status, url };
   } catch (error) {
+    failed = true;
     if (Number.isSafeInteger(id) && id > 0 && !terminal) {
       try { await request(`/runs/${id}/cancel`, 'POST', undefined, true); }
-      catch { log(`Could not cancel Cloud run ${id}; check its status in Smithers Cloud.`); }
+      catch { warn(`Could not cancel Cloud run ${id}; check its status in Smithers Cloud.`); }
     }
     throw error;
   } finally {
     if (Number.isSafeInteger(id) && id > 0) {
-      summary(`Smithers Cloud run [${id}](${config.base}/runs/${id}) — ${['queued', 'pending', 'running', 'waiting', 'blocked', 'success', 'failure', 'cancelled', 'error'].includes(status) ? status : 'unknown'}\n`);
+      try {
+        summary(`Smithers Cloud run [${id}](${config.base}/runs/${id}) — ${status}\n`);
+      } catch (error) {
+        if (!failed) throw error;
+        warn(`Could not write the summary for Cloud run ${id}.`);
+      }
     }
   }
 }

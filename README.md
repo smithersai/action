@@ -88,6 +88,8 @@ The action also appends the run link and status to `GITHUB_STEP_SUMMARY`. `wait:
 
 The deadline includes dispatch and the first status check, even with `wait: false`. A response received at or after the deadline fails the action. If Cloud reports a finished run in that response, the action leaves it alone. Otherwise it attempts to cancel the active run.
 
+If a run fails, the action preserves the original error even when writing the job summary or logging a cancellation warning also fails. A summary write failure on an otherwise successful run still fails the action.
+
 Set the GitHub job `timeout-minutes` a few minutes above the action's `timeout-minutes` so cancellation cleanup can complete:
 
 - **Automatic cancellation:** On timeout, `SIGINT`/`SIGTERM`, commit SHA mismatch, API errors, or unrecognized run statuses while a run is still non-terminal, the action posts `POST /api/repos/{owner}/{repo}/runs/{id}/cancel` with an independent 10-second cleanup timeout before failing the job.
@@ -101,7 +103,7 @@ Set the GitHub job `timeout-minutes` a few minutes above the action's `timeout-m
 - With `wait: false`, the first status check still verifies the revision. [Test](test/action.test.js#L59)
 - A dispatch that returns multiple runs fails before polling. [Test](test/polling.test.js#L106)
 - Pull requests use the head revision and preserve typed workflow inputs. [Test](test/entrypoint.test.js#L64)
-<!-- tests c23edb85ada23aae3e2d19f9e4157fc322db81313312d95a84d1c218ecf95afb -->
+<!-- tests 30c1ef7d4101b51e906a95605183e1e342885e560ad79498ec15c2a2fe084377 -->
 <!-- /smithers:examples -->
 
 See [how to refresh these examples and check the prose with Smithers](docs/README.md).

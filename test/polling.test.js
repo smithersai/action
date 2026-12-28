@@ -508,3 +508,32 @@ test('a fractional remaining budget rounds up to a usable request timeout', asyn
   await run(config({ timeoutMs: 10 }), h.deps);
   assert.deepEqual(seen, [10, 1]);
 });
+
+test('cancellation while reading the response body preserves the reason and cancels once', async () => {
+  const controller = new AbortController();
+  const cancellation = new Error('job stopped during response');
+  const h = harness(dispatched(), ({ signal }) => ({
+    ok: true,
+    status: 200,
+    json() {
+      const body = untilAborted(signal);
+      controller.abort(cancellation);
+      return body;
+    },
+  }), noContent);
+
+  await assert.rejects(run(config(), { ...h.deps, signal: controller.signal }), err => err === cancellation);
+  assert.deepEqual(h.routes(), [DISPATCH, STATUS, CANCEL]);
+});
+
+test('reporting failures cannot replace a status failure during cancellation', async () => {
+  const primary = new Error('status unavailable');
+  const h = harness(dispatched(), throws(primary), throws(new Error('cleanup failed')));
+  const log = message => {
+    if (/could not cancel/i.test(message)) throw new Error('logger closed');
+  };
+  const summary = throws(new Error('summary file full'));
+
+  await assert.rejects(run(config(), { ...h.deps, log, summary }), err => err === primary);
+  assert.deepEqual(h.routes(), [DISPATCH, STATUS, CANCEL]);
+});
