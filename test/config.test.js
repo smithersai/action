@@ -53,14 +53,22 @@ test('token: a rejected multiline token is not echoed in the error', () => {
   assert.doesNotMatch(message, /first-part|second-part/);
 });
 
+test('token: a runner identity token cannot stand in for the workflow token', () => {
+  assert.throws(() => configure({ INPUT_TOKEN: '', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'fixture' }), /token input/);
+});
+
 // --- API URL ---
+
+test('api-url: rejects an insecure origin', () => {
+  assert.throws(() => configure({ 'INPUT_API-URL': 'http://api.example' }), /HTTPS/);
+});
 
 test('api-url: defaults to the documented Cloud origin', () => {
   assert.equal(configure().base, 'https://api.jjhub.tech/api/repos/team/repo');
 });
 
 test('api-url: a bare origin and an /api URL address the same endpoint', () => {
-  for (const url of ['https://api.example', 'https://api.example/api']) {
+  for (const url of ['https://api.example', 'https://api.example/api', 'https://api.example/api/']) {
     assert.equal(configure({ 'INPUT_API-URL': url }).base, 'https://api.example/api/repos/team/repo');
   }
 });
@@ -112,12 +120,18 @@ test('repository: is required when neither the input nor GitHub context supplies
 });
 
 test('repository: values that would alter the API path or query are rejected', () => {
-  for (const value of ['team/repo/extra', 'team/repo?x=1', 'team/repo#x', 'team/%2e%2e']) {
-    assert.throws(() => configure({ INPUT_REPOSITORY: value }), /repository/, value);
+  for (const value of ['team/repo/extra', 'team/repo?x=1', 'team/repo#x', 'team/%2e%2e', '../repo', 'team/.', 'team/..']) {
+    assert.throws(() => configure({ INPUT_REPOSITORY: value }), /owner\/name/, value);
   }
 });
 
 // --- Workflow ---
+
+test('workflow: rejects relative path segments', () => {
+  for (const value of ['.', '..']) {
+    assert.throws(() => configure({ INPUT_WORKFLOW: value }), /Invalid workflow name/);
+  }
+});
 
 test('workflow: defaults to CI', () => {
   assert.equal(configure().workflow, 'CI');
@@ -168,9 +182,11 @@ test('sha: full SHA-256 object IDs are supported', () => {
   assert.equal(configure({ INPUT_SHA: sha256 }).sha, sha256);
 });
 
-test('sha: an abbreviated commit ID is rejected', () => {
-  assert.throws(() => configure({ INPUT_SHA: 'abc1234' }), /full commit object ID/);
-});
+for (const value of ['abc1234', 'main', ' ', 'a'.repeat(39), 'a'.repeat(41), 'b'.repeat(63), 'b'.repeat(65)]) {
+  test(`sha: rejects a non-commit value ${JSON.stringify(value)}`, () => {
+    assert.throws(() => configure({ INPUT_SHA: value }), /full commit object ID/);
+  });
+}
 
 test('sha: is required when neither the input nor GitHub context supplies it', () => {
   assert.throws(() => configure({ GITHUB_SHA: undefined }), /sha/);
@@ -189,6 +205,15 @@ test('empty action.yml defaults fall back to GitHub context', () => {
 });
 
 // --- Pull requests ---
+
+test('pull_request: a missing event file cannot establish trust', () => {
+  assert.throws(() => configure({ GITHUB_EVENT_NAME: 'pull_request' }), /Missing PR event/);
+});
+
+test('pull_request: an explicit SHA cannot make a fork trusted', t => {
+  const event = pullRequest(t, payload({ repo: { full_name: 'other/repo' } }));
+  assert.throws(() => configure({ ...event, INPUT_SHA }), /Untrusted/);
+});
 
 test('pull_request: expects the PR head commit, not the GITHUB_SHA merge commit', t => {
   assert.equal(configure(pullRequest(t)).sha, HEAD_SHA);
@@ -259,8 +284,8 @@ test('inputs-json: malformed JSON is reported without echoing its content', () =
   assert.doesNotMatch(message, /private-fragment/);
 });
 
-test('inputs-json: null and scalar JSON values are not accepted as objects', () => {
-  for (const value of ['null', '"text"', '1', 'true']) {
+test('inputs-json: arrays, null and scalar JSON values are not accepted as objects', () => {
+  for (const value of ['[]', 'null', '"text"', '1', 'true']) {
     assert.throws(() => configure({ 'INPUT_INPUTS-JSON': value }), /JSON object/, value);
   }
 });
@@ -270,6 +295,10 @@ test('inputs-json: null and scalar JSON values are not accepted as objects', () 
 test('wait: defaults to true and "false" becomes a boolean', () => {
   assert.equal(configure().wait, true);
   assert.equal(configure({ INPUT_WAIT: 'false' }).wait, false);
+});
+
+test('wait: rejects non-boolean input', () => {
+  assert.throws(() => configure({ INPUT_WAIT: 'yes' }), /true or false/);
 });
 
 test('timing: defaults to a 60 minute timeout and 15 second polling', () => {
@@ -293,8 +322,8 @@ test('timeout-minutes: values outside the positive range up to 350 are rejected'
   }
 });
 
-test('poll-seconds: zero and values above 300 are rejected', () => {
-  for (const value of ['0', '301']) {
+test('poll-seconds: non-positive values and values above 300 are rejected', () => {
+  for (const value of ['-1', '0', '301']) {
     assert.throws(() => configure({ 'INPUT_POLL-SECONDS': value }), /poll-seconds.*300/, value);
   }
 });

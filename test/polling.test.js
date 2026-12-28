@@ -111,7 +111,7 @@ test('an ambiguous multi-run dispatch is rejected without adopting either run', 
 });
 
 test('a missing dispatch result explains how to check the workflow', async () => {
-  for (const reply of [noContent, json(null), json({ runs: [null] })]) {
+  for (const reply of [noContent, json(null), json({ runs: [] }), json({ runs: [null] })]) {
     const h = harness(reply);
     await assert.rejects(run(config(), h.deps), /exactly one run.*manualDispatch/);
     assert.deepEqual(h.routes(), [DISPATCH]);
@@ -198,12 +198,6 @@ test('publishes the failed status before rejecting', async () => {
   assert.deepEqual(h.statuses(), ['failure']);
 });
 
-test('does not publish success from an unverified commit', async () => {
-  const h = harness(dispatched(), state('success', { trigger_commit_sha: OTHER_SHA }));
-  await assert.rejects(run(config(), h.deps), /expected GitHub commit/);
-  assert.deepEqual(h.statuses(), []);
-});
-
 test('an unrecognized status cannot inject text into outputs or the summary', async () => {
   const h = harness(dispatched(), state('success\ninjected=value'), noContent);
   await assert.rejects(run(config(), h.deps), /unrecognized/);
@@ -271,11 +265,20 @@ test('a revision change after a valid poll cancels and invalidates the summary',
   assert.match(h.summaries[0], /unknown/);
 });
 
-test('a finished run of the wrong commit is not cancelled', async () => {
-  const h = harness(dispatched(), state('success', { trigger_commit_sha: OTHER_SHA }));
-  await assert.rejects(run(config(), h.deps), /expected GitHub commit/);
-  assert.deepEqual(h.routes(), [DISPATCH, STATUS]);
-});
+for (const [reason, revision] of [
+  ['different', OTHER_SHA], ['missing', undefined], ['non-string', 42],
+]) {
+  test(`a finished run with a ${reason} commit is neither accepted nor cancelled`, async () => {
+    const response = state('success', { trigger_commit_sha: revision });
+    const h = harness(dispatched(), response);
+    await assert.rejects(run(config(), h.deps), /expected GitHub commit/);
+    assert.deepEqual(h.routes(), [DISPATCH, STATUS]);
+    assert.deepEqual(h.statuses(), []);
+    assert.equal(h.summaries.length, 1);
+    assert.match(h.summaries[0], /unknown/);
+    assert.doesNotMatch(h.summaries[0], /success/);
+  });
+}
 
 // --- Polling and deadline -------------------------------------------------
 
