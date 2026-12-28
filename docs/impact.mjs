@@ -25,6 +25,42 @@ export function impact(map, changed) {
   return { affected, stale };
 }
 
+// The host supplies paths from both revisions, including deleted files.
+// Never infer coverage from filenames. Only the current map supplies review text.
+export function planReview(previous, current, changed, inventory) {
+  const before = impact(previous, changed);
+  const after = impact(current, changed);
+  for (const paths of [inventory?.guides, inventory?.tests]) {
+    if (!Array.isArray(paths) || paths.some(p => typeof p !== 'string' || !p)) {
+      throw new Error('Expected a guide and test inventory');
+    }
+  }
+  const edits = new Set(changed);
+  const affected = new Set([...before.affected, ...after.affected]);
+  const tracked = new Set();
+  const mapEdits = [];
+  const stale = [];
+  for (const page of new Set([...Object.keys(previous), ...Object.keys(current)])) {
+    if (page === '$repository') continue;
+    const old = new Set(Object.hasOwn(previous, page) ? previous[page] : []);
+    const next = new Set(Object.hasOwn(current, page) ? current[page] : []);
+    for (const path of next) tracked.add(path);
+    if (edits.has(page)) continue;
+    if (old.size !== next.size || [...old].some(t => !next.has(t))) {
+      mapEdits.push(page);
+      affected.add(page);
+    }
+    const tests = [...new Set([...old, ...next])].filter(path => edits.has(path));
+    if (tests.length) stale.push({ page, tests });
+  }
+  const pages = Object.fromEntries([...affected].filter(page => Object.hasOwn(current, page))
+    .map(page => [page, current[page]]));
+  const unlinkedGuides = inventory.guides.filter(p => edits.has(p) && !Object.hasOwn(current, p));
+  const unlinkedTests = inventory.tests.filter(p => edits.has(p) && !tracked.has(p));
+  const needsUpdate = [stale, mapEdits, unlinkedGuides, unlinkedTests].some(xs => xs.length > 0);
+  return { pages, stale, mapEdits, unlinkedGuides, unlinkedTests, needsUpdate };
+}
+
 export async function checkImpact(root, map, changed, review) {
   const { affected, stale } = impact(map, changed);
   if (!Object.keys(map).some(key => key !== '$repository')) throw new Error('No documentation mapped');

@@ -13,7 +13,9 @@ MDX, AsciiDoc, reStructuredText and plain text without generated sections.
 - Editing a shared test requires updating every linked page. [Test](../test/impact.test.js#L26)
 - A guide edit selects its current test sources for review. Unrelated edits select no pages. [Test](../test/impact.test.js#L40)
 - A missing base commit or removing an association cannot hide a test-only edit. [Test](../test/impact.test.js#L57)
-<!-- tests 2097f982951af261397093de2ebf7662d8b24895f339a3bfc0c0350d02724049 -->
+- A workspace review reports unlinked tests and guides, even when other pages are covered. [Test](../test/impact.test.js#L94)
+- Replacing a linked test requires editing the guide and reviewing its new assertions. [Test](../test/impact.test.js#L109)
+<!-- tests 015d63e8be1a8075a6cee0e906ca701cd97f432ce65146bb1c8222554ad3d18e -->
 <!-- /smithers:examples -->
 
 ## Run from the project root
@@ -40,6 +42,37 @@ A change to a linked test requires an edit to every dependent page.
 Deleted files fail the check. Review a rename or removal explicitly and
 update the trusted mapping for the next run. Newly added pages and tests
 need new mappings. A successful run says nothing about unlisted paths.
+
+## Review changes across repositories
+
+Call `planReview` separately for each repository. Supply its old and current
+maps, the changed paths and an inventory of guide and test paths from both
+revisions. Include deletions and both sides of renames. Use paths relative
+to that repository’s root.
+
+```js
+import { planReview } from './docs/impact.mjs'
+import { pairs } from './docs/check.mjs'
+import { reviewPage } from './docs/review.mjs'
+
+const plan = planReview(previous, current, changed, { guides, tests })
+if (plan.needsUpdate) {
+  console.error(plan)
+  process.exitCode = 1
+}
+if (Object.keys(plan.pages).length) {
+  for (const page of pairs(root, plan.pages)) {
+    await reviewPage(root, page, process.env.SMITHERS_DOCS_MODEL)
+  }
+}
+```
+
+`stale` identifies unchanged guides for modified tests. `mapEdits` lists
+pages whose associations changed without a guide edit. `unlinkedGuides`
+and `unlinkedTests` flag changed paths missing from the current map.
+Any of those findings sets `needsUpdate`. Use the current tests in `pages`
+for the AI review even when a guide needs correction. Run the tests
+separately and keep failures from either step visible.
 
 ## Add the check to GitHub Actions
 

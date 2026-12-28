@@ -90,3 +90,37 @@ test('Docs: A missing base commit or removing an association cannot hide a test-
   commit();
   assert.equal(run(baseline).status, 0);
 });
+
+test('Docs: A workspace review reports unlinked tests and guides, even when other pages are covered.', async () => {
+  const { planReview } = await import('../docs/impact.mjs');
+  const map = { 'README.md': ['test/cli.py'] };
+  const changed = ['test/cli.py', 'guide.md', 'new_test.go', 'main.go'];
+  const plan = planReview(map, map, changed, {
+    guides: ['README.md', 'guide.md'], tests: ['test/cli.py', 'new_test.go']
+  });
+  assert.deepEqual(plan.unlinkedTests, ['new_test.go']);
+  assert.deepEqual(plan.unlinkedGuides, ['guide.md']);
+  assert.deepEqual(plan.stale, [{ page: 'README.md', tests: ['test/cli.py'] }]);
+  assert.deepEqual(plan.pages, map);
+  assert.equal(plan.needsUpdate, true);
+  assert.throws(() => planReview(map, map, changed, { tests: [] }), /inventory/);
+});
+
+test('Docs: Replacing a linked test requires editing the guide and reviewing its new assertions.', async () => {
+  const { planReview } = await import('../docs/impact.mjs');
+  const previous = { 'one.md': ['old.test.js'], 'two.md': ['old.test.js'] };
+  const current = { 'one.md': ['new.test.js'], 'two.md': ['old.test.js'] };
+  const inventory = { guides: Object.keys(current), tests: ['old.test.js', 'new.test.js'] };
+  const plan = planReview(previous, current, ['old.test.js', 'two.md'], inventory);
+  assert.deepEqual(plan.pages, current);
+  assert.deepEqual(plan.stale, [{ page: 'one.md', tests: ['old.test.js'] }]);
+  assert.deepEqual(plan.mapEdits, ['one.md']);
+  assert.equal(plan.needsUpdate, true);
+  const fixed = planReview(previous, current, ['old.test.js', 'one.md', 'two.md'], inventory);
+  assert.equal(fixed.needsUpdate, false);
+  assert.deepEqual(fixed.pages, current);
+  const removed = planReview(current, {}, [], inventory);
+  assert.equal(removed.needsUpdate, true);
+  assert.deepEqual(removed.mapEdits, ['one.md', 'two.md']);
+  assert.deepEqual(planReview(current, current, ['unrelated'], inventory).pages, {});
+});
