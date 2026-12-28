@@ -124,3 +124,37 @@ test('Docs: Replacing a linked test requires editing the guide and reviewing its
   assert.deepEqual(removed.mapEdits, ['one.md', 'two.md']);
   assert.deepEqual(planReview(current, current, ['unrelated'], inventory).pages, {});
 });
+
+test('Docs: Identical paths in different projects get separate review results in input order.', async () => {
+  const { batchSnapshot, pageResults } = await import('../docs/batch.mjs');
+  const pair = n => ({
+    doc: { path: 'README.md', contents: 'Print ' + n },
+    tests: [{ path: 'test/cli.py', contents: 'assert output() == ' + n }]
+  });
+  const input = [pair(1), pair(2)];
+  const batch = batchSnapshot(input);
+  assert.deepEqual(batch.guides, ['page-1/README.md', 'page-2/README.md']);
+  assert.deepEqual(batch.context, ['page-1/test/cli.py', 'page-2/test/cli.py']);
+  assert.equal(batch.snapshot[3].contents, 'assert output() == 2');
+  assert.equal(input[0].doc.path, 'README.md');
+  const info = { file: batch.guides[1], line: 1, severity: 'info', message: 'asserts 2' };
+  const warn = { ...info, file: batch.guides[0], severity: 'warning', message: 'partial' };
+  const results = pageResults(batch.guides, [info, warn]);
+  assert.deepEqual(results.map(r => r.needsUpdate), [true, false]);
+  assert.equal(results[0].findings[0].file, 'README.md');
+  assert.equal(results[1].findings[0].message, 'asserts 2');
+  assert.throws(() => pageResults(batch.guides, [warn, warn]), /Missing review/);
+  assert.throws(() => pageResults(batch.guides, [{ ...warn, file: batch.context[1] }]), /Unexpected/);
+});
+
+test('Docs: An empty, duplicate or oversized review input stops the batch.', async () => {
+  const { batchSnapshot } = await import('../docs/batch.mjs');
+  const doc = { path: 'README.md', contents: 'Guide' };
+  for (const tests of [[], [doc], [{ ...doc, path: '../a' }], [{ path: 'test.py', contents: ' ' }]]) {
+    assert.throws(() => batchSnapshot([{ doc, tests }]));
+  }
+  const large = { path: 'test.py', contents: 'x'.repeat(435000) };
+  assert.throws(() => batchSnapshot([{ doc, tests: [large] }]), /Split/);
+  assert.throws(() => batchSnapshot([]), /one to six/);
+  assert.throws(() => batchSnapshot(Array(7).fill({ doc })), /one to six/);
+});

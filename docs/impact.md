@@ -15,7 +15,9 @@ MDX, AsciiDoc, reStructuredText and plain text without generated sections.
 - A missing base commit or removing an association cannot hide a test-only edit. [Test](../test/impact.test.js#L57)
 - A workspace review reports unlinked tests and guides, even when other pages are covered. [Test](../test/impact.test.js#L94)
 - Replacing a linked test requires editing the guide and reviewing its new assertions. [Test](../test/impact.test.js#L109)
-<!-- tests 015d63e8be1a8075a6cee0e906ca701cd97f432ce65146bb1c8222554ad3d18e -->
+- Identical paths in different projects get separate review results in input order. [Test](../test/impact.test.js#L128)
+- An empty, duplicate or oversized review input stops the batch. [Test](../test/impact.test.js#L150)
+<!-- tests 0522e53e7201d0a4f429f9d90af3af742446f9ef647134ae2e8d92ccd205617e -->
 <!-- /smithers:examples -->
 
 ## Run from the project root
@@ -73,6 +75,30 @@ and `unlinkedTests` flag changed paths missing from the current map.
 Any of those findings sets `needsUpdate`. Use the current tests in `pages`
 for the AI review even when a guide needs correction. Run the tests
 separately and keep failures from either step visible.
+
+### Review small pages together
+
+A trusted monitor can pass up to six entries from `pairs` to
+[`reviewBatch`](review.mjs). Install the pinned dependencies under `docs/`
+first. Only group material that can be shared in the same model request.
+Each page gets its own directory in the prompt. Every document and test
+must be nonempty. Split batches over 435,000 bytes of serialized input.
+
+```js
+import { reviewBatch } from './docs/review.mjs'
+
+const results = await reviewBatch(root, pages, process.env.SMITHERS_DOCS_MODEL)
+for (const [index, result] of results.entries()) {
+  console.log(pages[index].doc.path, result.findings)
+  if (result.needsUpdate) process.exitCode = 1
+}
+```
+
+Results follow the order of the input pages. Check `needsUpdate` for
+each result. Both warnings and errors require attention. Missing findings
+for any page, malformed input or an unavailable reviewer stop the batch.
+Keep such pages pending until a complete review succeeds. A model finding
+does not establish that the native tests ran.
 
 ## Add the check to GitHub Actions
 

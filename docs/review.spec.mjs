@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { reviewPage } from './review.mjs';
+import { reviewPage, reviewBatch } from './review.mjs';
 
 const page = {
   doc: { path: 'README.md', contents: '# Example\nThe sum is three.' },
@@ -40,4 +40,19 @@ test('missing model, missing context and absent engine cannot pass', async () =>
   await assert.rejects(reviewPage(process.cwd(), page, ''), /SMITHERS_DOCS_MODEL/);
   await assert.rejects(reviewPage(process.cwd(), { ...page, tests: [{path:'gone.js',contents:''}] }, 'fixture', { executable: '/nonexistent/model' }));
   await assert.rejects(reviewPage(process.cwd(), page, 'fixture', { executable: '/nonexistent/model' }));
+});
+
+test('Smithers returns separate verdicts for the same path in different snapshots', async t => {
+  const runtime = fixture(t, [
+    { file: 'page-1/README.md', line: 2, message: 'asserts three', severity: 'info' },
+    { file: 'page-2/README.md', line: 2, message: 'expects four', severity: 'error' }
+  ]);
+  const other = { ...page, doc: { ...page.doc, contents: '# Example\nThe sum is four.' } };
+  const results = await reviewBatch(process.cwd(), [page, other], 'fixture', runtime);
+  assert.deepEqual(results.map(r => r.needsUpdate), [false, true]);
+  assert.equal(results[1].findings[0].file, 'README.md');
+});
+
+test('an empty provider response cannot certify an entire batch', async t => {
+  await assert.rejects(reviewBatch(process.cwd(), [page], 'fixture', fixture(t, [])), /Missing review/);
 });
