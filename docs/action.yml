@@ -1,0 +1,5 @@
+name: Smithers documentation examples
+description: Run linked Node tests and reject stale documentation.
+runs:
+  using: node24
+  main: check.mjs

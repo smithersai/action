@@ -56,12 +56,15 @@ test('cancels a stale queued revision', async () => {
   await assert.rejects(run(config(), stub), /expected GitHub commit/);
   assert.equal(stub.calls[2].url, config().base + '/runs/42/cancel');
 });
-test('wait=false verifies the revision but does not claim completion', async () => {
+test('Docs: With `wait: false`, the first status check still verifies the revision.', async () => {
   const stub = server([dispatch, status('queued')]);
   const outputs = {};
   assert.equal((await run(config({ wait: false }), { ...stub, output: (k, v) => { outputs[k] = v; } })).status, 'queued');
   assert.equal(outputs.status, 'queued');
   assert.equal(stub.calls.length, 2);
+  const stale = server([dispatch, { body: { ...status('queued').body, trigger_commit_sha: 'c'.repeat(40) } }, { status: 204 }]);
+  await assert.rejects(run(config({ wait: false }), stale), /expected GitHub commit/);
+  assert.equal(stale.calls.at(-1).url, config().base + '/runs/42/cancel');
 });
 test('times out and cancels its run', async () => {
   let clock = 0;

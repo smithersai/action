@@ -1,0 +1,11 @@
+{
+  "README.md": [
+    "test/config.test.js",
+    "test/action.test.js",
+    "test/polling.test.js",
+    "test/entrypoint.test.js"
+  ],
+  "docs/README.md": [
+    "test/docs.test.js"
+  ]
+}

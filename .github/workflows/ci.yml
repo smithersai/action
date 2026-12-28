@@ -13,4 +13,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 26.15.1
-      - run: node --check dist/index.js && node --test && node bench/run.js
+      - run: node --check dist/index.js && npm test && node bench/run.js
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.5
+      - run: cd docs && bun install --frozen-lockfile --ignore-scripts
+      - run: node --test docs/review.spec.mjs
+  review-docs:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SMITHERS_DOCS_MODEL != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.15.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.5
+      - uses: ./docs/review
+        with:
+          model: ${{ vars.SMITHERS_DOCS_MODEL }}
+          api-key: ${{ secrets.OPENAI_API_KEY }}

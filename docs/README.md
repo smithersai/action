@@ -1,0 +1,53 @@
+# Check documented behavior
+
+Keep maintained examples in active Node tests. Put a sentence beginning with
+`Docs: ` in the name of each example. Assert the result using the product code.
+Use Node 24 or later. [The Action tests](../test/config.test.js) show a real
+default-value check.
+
+List the affected pages and test files in
+[.smithers/doc-tests.json](../.smithers/doc-tests.json). Add a pair of HTML comments to each Markdown page. Use `smithers:examples` and `/smithers:examples` inside the comments, with one space on each side.
+
+<!-- smithers:examples -->
+- An assertion change makes the page stale. Refresh preserves surrounding prose. [Test](../test/docs.test.js#L26)
+- Missing, failing, skipped and empty examples prevent a refresh. [Test](../test/docs.test.js#L44)
+<!-- tests a726710517bf6fcde6bb7b860f3c8bc67b2f8d7a8ab03155502e6185faabca0e -->
+<!-- /smithers:examples -->
+
+From the project root, run `node docs/check.mjs --write` in this repository, or
+use the absolute path to that file in a pinned Action checkout. Review the
+surrounding prose against the changed assertions and commit the refreshed
+page with the tests. Run the same command without `--write` to check the result.
+A file change invalidates every page that lists it, including edits outside the
+named cases. Refresh runs the real suite and writes titles, line links and a
+digest into the marked section. Keep other prose outside those markers.
+Only map trusted test code locally. In CI run this step on a runner without
+secrets, after the project's test prerequisites.
+
+```yaml
+- uses: smithersai/action/docs@main # Replace main with a reviewed commit.
+```
+
+## Check the prose with Smithers
+
+The separate AI check reads each entire page with its mapped tests using
+Smithers LlmLint. It reports unsupported promises and contradictions. It
+accepts source files from other languages too. Run their native tests first.
+Neither a digest nor an AI finding proves a test passed.
+
+Use a trusted checkout of this action, install its review dependencies with
+`cd docs && bun install --frozen-lockfile --ignore-scripts`, then return to the
+project being reviewed. Set `SMITHERS_DOCS_MODEL` to the approved OpenAI model
+ID and supply `OPENAI_API_KEY` through the review runner's secret store. Run
+`node /path/to/action/docs/review.mjs`. The review sends mapped text to the
+provider. Only enable it for material approved for that provider. Keep the
+model credential out of the job that executes tests. Missing configuration,
+empty evidence, oversized requests and review errors fail this command.
+Split large pages and their test sets before retrying.
+
+In this repository the CI review runs on main pushes once the repository
+variable `SMITHERS_DOCS_MODEL` and secret `OPENAI_API_KEY` are configured.
+Without the variable the AI job stays skipped. The example check still runs
+on every push and pull request. Run `node --test docs/review.spec.mjs` after
+installing the review dependencies to exercise the prompt and failure paths
+with an offline fixture.

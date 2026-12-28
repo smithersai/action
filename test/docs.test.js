@@ -1,0 +1,67 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+function project(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'examples-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, '.smithers'));
+  const write = (file, text) => fs.writeFileSync(path.join(dir, file), text);
+  const read = () => fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+  const script = path.resolve(__dirname, '../docs/check.mjs');
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], {
+    cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH },
+  });
+  write('.smithers/doc-tests.json', JSON.stringify({ 'README.md': ['sum.test.js'] }));
+  write('README.md', '# Guide\n<!-- smithers:examples -->\n<!-- /smithers:examples -->\nFooter\n');
+  const body = "require('node:test')('Docs: Adds two numbers.', () => require('node:assert/strict').equal(1 + 2, 3));";
+  write('sum.test.js', body);
+  return { dir, read, write, run, body };
+}
+
+test('Docs: An assertion change makes the page stale. Refresh preserves surrounding prose.', t => {
+  const { read, write, run, body } = project(t);
+  const first = run('--write');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(read(), /Adds two numbers\. \[Test\]\(sum.test.js#L1\)/);
+  const before = read();
+  assert.equal(run().status, 0);
+  write('sum.test.js', body.replace('1 + 2', '2 + 1'));
+  const stale = run();
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /update README.md/);
+  assert.equal(read(), before);
+  assert.equal(run('--write').status, 0);
+  assert.notEqual(read(), before);
+  assert.match(read(), /^# Guide\n[\s\S]*Footer\n$/);
+  assert.equal(run().status, 0);
+});
+
+test('Docs: Missing, failing, skipped and empty examples prevent a refresh.', t => {
+  const { dir, read, write, run, body } = project(t);
+  const before = read();
+  for (const source of [body.replace('2, 3', '2, 4'), body.replace("test')(", "test').skip("),
+    body.replace('Docs: ', ''), '', null]) {
+    if (source === null) fs.unlinkSync(path.join(dir, 'sum.test.js'));
+    else write('sum.test.js', source);
+    assert.notEqual(run('--write').status, 0);
+    assert.equal(read(), before);
+  }
+});
+
+test('rejects ambiguous markers, empty maps, paths outside the checkout and links', async t => {
+  const { dir, write, run, read } = project(t);
+  const { pairs } = await import('../docs/check.mjs');
+  write('README.md', read() + '<!-- smithers:examples -->');
+  assert.notEqual(run('--write').status, 0);
+  fs.symlinkSync('sum.test.js', path.join(dir, 'link.test.js'));
+  for (const map of [{}, { 'README.md': [] }, { 'README.md': ['../sum.test.js'] },
+    { 'README.md': ['link.test.js'] }, { 'README.md': ['sum.test.js', 'sum.test.js'] }]) {
+    write('.smithers/doc-tests.json', JSON.stringify(map));
+    assert.throws(() => pairs(dir));
+  }
+});

@@ -1,0 +1,19 @@
+name: Smithers documentation review
+description: Check prose against its mapped assertions on a trusted runner with Bun and Node 24+.
+inputs:
+  model:
+    description: Approved OpenAI model ID
+    required: true
+  api-key:
+    description: Review provider credential
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: cd "$GITHUB_ACTION_PATH/.." && bun install --frozen-lockfile --ignore-scripts
+    - shell: bash
+      run: node "$GITHUB_ACTION_PATH/../review.mjs"
+      env:
+        SMITHERS_DOCS_MODEL: ${{ inputs.model }}
+        OPENAI_API_KEY: ${{ inputs.api-key }}

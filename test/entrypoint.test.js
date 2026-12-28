@@ -61,7 +61,7 @@ test('the runner appends progress in order but summarizes only the completed run
   assert.deepEqual(r.calls.slice(1), Array(3).fill({ method: 'GET', url }));
 });
 
-test('a PR uses the head revision and submits typed workflow inputs without double encoding', t => {
+test('Docs: Pull requests use the head revision and preserve typed workflow inputs.', t => {
   const inputs = { suite: 'core', shards: [0, 2], optional: false, tags: { build: null } };
   const r = invoke(t, [dispatched, poll('success')], {
     GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: 'c'.repeat(40), GITHUB_HEAD_REF: 'topic/one',

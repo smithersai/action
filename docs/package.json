@@ -1,0 +1,9 @@
+{
+  "name": "smithers-doc-tests",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@smthrs/targets": "1.0.0-rc.18",
+    "effect": "4.1.1"
+  }
+}

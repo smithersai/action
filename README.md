@@ -94,6 +94,18 @@ Set the GitHub job `timeout-minutes` a few minutes above the action's `timeout-m
 - **No blind dispatch retries:** `POST .../dispatch` is never retried automatically because the API does not expose an idempotency key.
 - **Actionable diagnostics without secret leaks:** The token is masked via `::add-mask::` and redacted from error messages, HTTP redirects are rejected (`redirect: "error"`), and HTTP error response bodies are never printed. HTTP `401`/`403` points to token/permission checks, HTTP `404` points to repository/workflow name checks, and a dispatch returning zero or multiple runs fails immediately with a reminder to declare `on.manualDispatch()`.
 
+## Tested examples
+
+<!-- smithers:examples -->
+- Without a branch or an explicit ref, the action dispatches on `main`. [Test](test/config.test.js#L166)
+- With `wait: false`, the first status check still verifies the revision. [Test](test/action.test.js#L59)
+- A dispatch that returns multiple runs fails before polling. [Test](test/polling.test.js#L106)
+- Pull requests use the head revision and preserve typed workflow inputs. [Test](test/entrypoint.test.js#L64)
+<!-- tests c23edb85ada23aae3e2d19f9e4157fc322db81313312d95a84d1c218ecf95afb -->
+<!-- /smithers:examples -->
+
+See [how to refresh these examples and check the prose with Smithers](docs/README.md).
+
 ## Development
 
 Requires Node.js `>=24` (`runs.using: node24`). No dependency install or bundling step is needed: [`dist/index.js`](dist/index.js) is the reviewed source and runtime artifact.
@@ -111,7 +123,6 @@ Timing varies by host. Any result mismatch fails the benchmark.
 
 | Gate | Observed |
 | --- | --- |
-| Node tests | 28 passed |
 | Lean 4.35.0 | 2 modules, 5 theorems on single-poll acceptance |
 | Z3 | 3 satisfiable models with unsatisfiable counterexamples, 2 production files pinned |
 | [Safety audit](SAFETY.md) | 8 entries, zero drift |

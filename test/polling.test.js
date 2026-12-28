@@ -103,7 +103,7 @@ test('accepts workflow_run_id as the dispatched run identity', async () => {
   assert.deepEqual(h.routes(), [DISPATCH, STATUS]);
 });
 
-test('an ambiguous multi-run dispatch is rejected without adopting either run', async () => {
+test('Docs: A dispatch that returns multiple runs fails before polling.', async () => {
   const h = harness(json({ runs: [{ id: 42 }, { id: 43 }] }));
   await assert.rejects(run(config(), h.deps), /exactly one run/);
   assert.deepEqual(h.routes(), [DISPATCH]);

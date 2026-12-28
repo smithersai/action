@@ -163,6 +163,10 @@ test('ref: an empty GITHUB_HEAD_REF on push falls back to GITHUB_REF_NAME', () =
   assert.equal(configure({ GITHUB_HEAD_REF: '', GITHUB_REF_NAME: 'topic' }).ref, 'topic');
 });
 
+test('Docs: Without a branch or an explicit ref, the action dispatches on `main`.', () => {
+  assert.equal(configure({ INPUT_REF: '', GITHUB_HEAD_REF: '', GITHUB_REF_NAME: '' }).ref, 'main');
+});
+
 // --- Commit outside pull requests ---
 
 test('sha: defaults to GITHUB_SHA for a push', () => {
