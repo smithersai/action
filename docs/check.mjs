@@ -9,7 +9,7 @@ const end = '<!-- /smithers:examples -->';
 const prefix = 'Docs: ';
 
 // Treat the checkout as data in the model job. Never import its code there.
-export function pairs(root) {
+export function pairs(root, suppliedMap) {
   const base = realpathSync(root);
   const read = (path, pattern) => {
     if (typeof path !== 'string' || !pattern.test(path) ||
@@ -22,8 +22,9 @@ export function pairs(root) {
     }
     return { path, contents: readFileSync(absolute, 'utf8') };
   };
-  const manifest = read('.smithers/doc-tests.json', /^\.smithers\/doc-tests\.json$/);
-  const map = JSON.parse(manifest.contents);
+  const map = suppliedMap === undefined
+    ? JSON.parse(read('.smithers/doc-tests.json', /^\.smithers\/doc-tests\.json$/).contents)
+    : suppliedMap;
   if (!map || Array.isArray(map) || typeof map !== 'object' || !Object.keys(map).length) {
     throw new Error('Expected a nonempty documentation map');
   }
@@ -34,7 +35,7 @@ export function pairs(root) {
   }
   if (!Object.keys(pages).length) throw new Error('Expected at least one documentation page');
   return Object.entries(pages).map(([page, paths]) => {
-    const doc = read(page, /^[a-zA-Z0-9_./-]+\.md$/);
+    const doc = read(page, /^[a-zA-Z0-9_./-]+\.(?:mdx?|mdoc|markdown|rst|adoc|txt)$/i);
     if (!Array.isArray(paths) || !paths.length || new Set(paths).size !== paths.length) {
       throw new Error(page + ' needs distinct test paths');
     }

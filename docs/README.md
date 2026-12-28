@@ -34,6 +34,8 @@ secrets, after the project's test prerequisites.
 - uses: smithersai/action/docs@main # Replace main with a reviewed commit.
 ```
 
+For native test suites, [check which guides need updates](impact.md) using the changed paths and a trusted page map.
+
 ## Check the prose with Smithers
 
 The separate AI check reads each entire page with its mapped tests using
