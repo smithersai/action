@@ -11,7 +11,8 @@ List the affected pages and test files in
 <!-- smithers:examples -->
 - An assertion change makes the page stale. Refresh preserves surrounding prose. [Test](../test/docs.test.js#L26)
 - Missing, failing, skipped and empty examples prevent a refresh. [Test](../test/docs.test.js#L44)
-<!-- tests a726710517bf6fcde6bb7b860f3c8bc67b2f8d7a8ab03155502e6185faabca0e -->
+- Published guides can link to tests on GitHub without shipping test files. [Test](../test/docs.test.js#L69)
+<!-- tests b5727adb5b1c533c3754a0e4e348ed7a466cccea00dd5beb5fb431757efa470f -->
 <!-- /smithers:examples -->
 
 From the project root, run `node docs/check.mjs --write` in this repository, or
@@ -21,6 +22,11 @@ page with the tests. Run the same command without `--write` to check the result.
 A file change invalidates every page that lists it, including edits outside the
 named cases. Refresh runs the real suite and writes titles, line links and a
 digest into the marked section. Keep other prose outside those markers.
+By default links are relative to the page. If your package omits the tests,
+add `"$repository": "OWNER/REPO"` alongside the page entries in the map.
+Generated links then point to the test source on the GitHub repository's
+`main` branch. The checker still executes the local tests.
+
 Only map trusted test code locally. In CI run this step on a runner without
 secrets, after the project's test prerequisites.
 

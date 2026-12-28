@@ -27,18 +27,24 @@ export function pairs(root) {
   if (!map || Array.isArray(map) || typeof map !== 'object' || !Object.keys(map).length) {
     throw new Error('Expected a nonempty documentation map');
   }
-  return Object.entries(map).map(([page, paths]) => {
+  const { $repository: repository, ...pages } = map;
+  if (repository !== undefined &&
+      (typeof repository !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(repository))) {
+    throw new Error('Expected a GitHub repository in OWNER/REPO form');
+  }
+  if (!Object.keys(pages).length) throw new Error('Expected at least one documentation page');
+  return Object.entries(pages).map(([page, paths]) => {
     const doc = read(page, /^[a-zA-Z0-9_./-]+\.md$/);
     if (!Array.isArray(paths) || !paths.length || new Set(paths).size !== paths.length) {
       throw new Error(page + ' needs distinct test paths');
     }
     const tests = paths.map(path => read(path, /^[a-zA-Z0-9_./-]+\.[a-zA-Z0-9]+$/));
     if (tests.some(t => t.path === page || !t.contents.trim() || !/(?:^|[./_-])(?:tests?|specs?|e2e|checks?)(?:[./_-]|$)/i.test(t.path))) throw new Error('Missing test content');
-    return { doc, tests };
+    return { doc, tests, repository };
   });
 }
 
-export function render({ doc, tests }, passes) {
+export function render({ doc, tests, repository }, passes) {
   const [before, rest, extra] = doc.contents.split(begin);
   const parts = rest?.split(end);
   if (extra !== undefined || before.includes(end) || parts?.length !== 2) {
@@ -50,7 +56,9 @@ export function render({ doc, tests }, passes) {
     const cases = passes.get(file.path);
     if (!cases?.length) throw new Error('No passing Docs: tests in ' + file.path);
     digest.update(JSON.stringify([file.path, file.contents]));
-    const link = relative(resolve(doc.path, '..'), resolve(file.path)).split(sep).join('/');
+    const link = repository
+      ? 'https://github.com/' + repository + '/blob/main/' + file.path
+      : relative(resolve(doc.path, '..'), resolve(file.path)).split(sep).join('/');
     for (const { name, line } of cases) {
       const title = name.slice(prefix.length).trim();
       if (!title || /[\r\n<>]/.test(title)) throw new Error('Invalid example title in ' + file.path);

@@ -65,3 +65,21 @@ test('rejects ambiguous markers, empty maps, paths outside the checkout and link
     assert.throws(() => pairs(dir));
   }
 });
+
+test('Docs: Published guides can link to tests on GitHub without shipping test files.', t => {
+  const { read, write, run } = project(t);
+  const configure = repository => write('.smithers/doc-tests.json', JSON.stringify({
+    $repository: repository, 'README.md': ['sum.test.js'],
+  }));
+  configure('example/adder.js');
+  const refresh = run('--write');
+  assert.equal(refresh.status, 0, refresh.stderr);
+  assert.ok(read().includes('[Test](https://github.com/example/adder.js/blob/main/sum.test.js#L1)'));
+  assert.equal(run().status, 0);
+  for (const invalid of ['../other', 'repo', 'repo/name?x', 'repo/name/extra', null]) {
+    configure(invalid);
+    assert.notEqual(run('--write').status, 0);
+  }
+  write('.smithers/doc-tests.json', JSON.stringify({ $repository: 'example/adder' }));
+  assert.notEqual(run().status, 0);
+});
