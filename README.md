@@ -119,6 +119,8 @@ npm run check
 
 ## Verification, testing, safety audit and benchmarks
 
+Run `python3 scripts/check-safety-audit.py` before the full suite. It reports eight entries and zero drift on the reviewed revision. If it lists changed files, review those differences against [SAFETY.md](SAFETY.md) before updating any pins.
+
 Run `bash scripts/all.sh` with Node 24, Python 3, Z3 and elan.
 Benchmark timings below are from a single Node 24.22.2 run on Cloudflare.
 Timing varies by host. Any result mismatch fails the benchmark.
