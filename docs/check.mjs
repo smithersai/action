@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
 import { run } from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { isMain } from './main.mjs';
 
 const begin = '<!-- smithers:examples -->';
 const end = '<!-- /smithers:examples -->';
@@ -98,6 +98,6 @@ export async function check(root, write = false) {
   return { pages: pages.length, files: files.length, updated: changed.length };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   console.log(await check(process.cwd(), process.argv[2] === '--write'));
 }

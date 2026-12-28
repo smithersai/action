@@ -144,7 +144,11 @@ test('Docs: Identical paths in different projects get separate review results in
   assert.equal(results[0].findings[0].file, 'README.md');
   assert.equal(results[1].findings[0].message, 'asserts 2');
   assert.throws(() => pageResults(batch.guides, [warn, warn]), /Missing review/);
-  assert.throws(() => pageResults(batch.guides, [{ ...warn, file: batch.context[1] }]), /Unexpected/);
+  // A finding on a test belongs to that test's page. It never counts for another page.
+  const [own, other] = pageResults(batch.guides, [{ ...warn, line: 3, file: batch.context[0] }, info]);
+  assert.deepEqual([own.needsUpdate, own.findings[0].message, other.needsUpdate], [true, 'test/cli.py:3: partial', false]);
+  assert.throws(() => pageResults(batch.guides, [warn, { ...warn, file: batch.context[0] }]), /Missing review/);
+  assert.throws(() => pageResults(batch.guides, [{ ...warn, file: 'page-3/README.md' }]), /Unexpected/);
 });
 
 test('Docs: An empty, duplicate or oversized review input stops the batch.', async () => {

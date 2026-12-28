@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { pairs } from './check.mjs';
+import { isMain } from './main.mjs';
 
 // Use a dependency map from before the change. Removing a mapping in the
 // proposed revision must not hide a test deletion or a test-only edit.
@@ -76,7 +76,7 @@ export async function checkImpact(root, map, changed, review) {
   return { affected };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   const [mapPath, option, ...extra] = process.argv.slice(2);
   if (!mapPath || (option !== undefined && option !== '--review') || extra.length) {
     throw new Error('Usage: node impact.mjs TRUSTED_MAP.json [--review] < changed-paths.nul');

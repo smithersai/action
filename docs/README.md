@@ -12,7 +12,7 @@ List the affected pages and test files in
 - An assertion change makes the page stale. Refresh preserves surrounding prose. [Test](../test/docs.test.js#L26)
 - Missing, failing, skipped and empty examples prevent a refresh. [Test](../test/docs.test.js#L44)
 - Published guides can link to tests on GitHub without shipping test files. [Test](../test/docs.test.js#L69)
-<!-- tests b5727adb5b1c533c3754a0e4e348ed7a466cccea00dd5beb5fb431757efa470f -->
+<!-- tests a885d111c6601653f5a0338f0fcc09c8ce5c0ff16f3128d4ce517cffb72471ba -->
 <!-- /smithers:examples -->
 
 From the project root, run `node docs/check.mjs --write` in this repository, or
@@ -45,13 +45,18 @@ Neither a digest nor an AI finding proves a test passed.
 
 Use a trusted checkout of this action, install its review dependencies with
 `cd docs && bun install --frozen-lockfile --ignore-scripts`, then return to the
-project being reviewed. Set `SMITHERS_DOCS_MODEL` to the approved OpenAI model
-ID and supply `OPENAI_API_KEY` through the review runner's secret store. Run
+project being reviewed. Set `SMITHERS_DOCS_MODEL` to the approved model ID. A
+`claude-*` model needs `ANTHROPIC_API_KEY` and a `gpt-*` model needs
+`OPENAI_API_KEY`, from the review runner's secret store. To use a CLI login
+instead of a key, set `SMITHERS_DOCS_EXECUTABLE` to the absolute path of a
+wrapper that selects it. Run
 `node /path/to/action/docs/review.mjs`. The review sends mapped text to the
 provider. Only enable it for material approved for that provider. Keep the
 model credential out of the job that executes tests. Missing configuration,
 empty evidence, oversized requests and review errors fail this command.
 Split large pages and their test sets before retrying.
+
+To check many repositories from one machine, [watch them](watch.md).
 
 In this repository the CI review runs on main pushes once the repository
 variable `SMITHERS_DOCS_MODEL` and secret `OPENAI_API_KEY` are configured.

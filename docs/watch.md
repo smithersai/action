@@ -1,0 +1,76 @@
+# Watch documentation across repositories
+
+`watch.mjs` checks many repositories from one trusted machine. When a mapped
+test changes, it asks a model whether the page still tells the truth. It then
+reports the page and drafts a correction. It reads Git objects only: it makes
+no checkout, runs no repository code and pushes nothing.
+
+<!-- smithers:examples -->
+- Each page is reviewed once. Later commits review it again only when the page or a mapped test changes. [Test](../test/watch.test.js#L55)
+- A changed test marks its page for an update, names the test and saves a proposed patch. [Test](../test/watch.test.js#L68)
+- The page limit defers work instead of dropping it, and changed tests go first. [Test](../test/watch.test.js#L87)
+- A failed review, a missing test or an unreachable repository is reported and stays due. [Test](../test/watch.test.js#L102)
+- One model request never mixes repositories, and a file that matches a known credential format is never sent. [Test](../test/watch.test.js#L114)
+- The report says why a contradicted page has no drafted correction. [Test](../test/watch.test.js#L126)
+- A map in the config covers a repository that has none. A changed test goes first even if its page was never reviewed. [Test](../test/watch.test.js#L153)
+<!-- tests a913214e10adc51338e8f659a540431272e90603a33097b64883666d4314d136 -->
+<!-- /smithers:examples -->
+
+## Run it
+
+Install the review dependencies in a trusted, pinned copy of this action:
+
+```sh
+cd docs && bun install --frozen-lockfile --ignore-scripts
+```
+
+List the repositories in a config file:
+
+```json
+{
+  "model": "claude-opus-5-6",
+  "executable": "/absolute/path/to/claude-login.sh",
+  "limit": 30,
+  "parallel": 3,
+  "repositories": ["OWNER/REPO"]
+}
+```
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `repositories` | Repositories to watch. The watcher reads `.smithers/doc-tests.json` on `main`. Git fetches over SSH. | Required |
+| `model` | `claude-*` uses Anthropic. `gpt-*` uses OpenAI. | Required |
+| `executable` | A model CLI, or a wrapper that selects its login. Without it the review needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and drafting a correction also needs `claude` or `codex` on `PATH`. | None |
+| `maps` | Page maps for repositories that have no `.smithers/doc-tests.json`, by repository name. The repository's own file wins. | None |
+| `limit` | Most pages one run reviews. The rest wait for the next run. A page that failed goes behind them until it changes. | 30 |
+| `parallel` | Model requests at one time. | 3 |
+
+```sh
+node docs/watch.mjs config.json /path/to/state
+```
+
+The executable starts with an empty home directory and none of your environment
+except `PATH` and the provider's credential variables, such as
+`ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`. A wrapper that uses a stored
+login must set `HOME`, `USER` and the CLI's config directory itself.
+
+## Read the result
+
+| File in the state directory | Contents |
+| --- | --- |
+| `report.md` | Pages that need an update, with the line and the assertion |
+| `patches/OWNER/REPO/` | Drafted corrections for pages a test contradicts. Review each one, then apply it with `git apply`. |
+| `status.json` | Counts for the last run |
+| `repos/` | The last review of each page and the Git blobs it covered |
+| `log.jsonl` | Every review |
+
+An `error` means a test contradicts the page. A `warning` means no mapped test
+checks the claim. Exit status 2 means some page was not reviewed, and
+`report.md` says why. To stop scheduled runs, create a file named `pause` in
+the state directory.
+
+The model reads page and test text, including text from private repositories.
+List only repositories you may send to that provider. A file that matches a
+known credential format is not sent, and other text shaped like a credential is
+masked. The watcher drafts no correction for a page with such text, because a
+draft must quote the page exactly.

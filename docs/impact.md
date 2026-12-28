@@ -16,8 +16,8 @@ MDX, AsciiDoc, reStructuredText and plain text without generated sections.
 - A workspace review reports unlinked tests and guides, even when other pages are covered. [Test](../test/impact.test.js#L94)
 - Replacing a linked test requires editing the guide and reviewing its new assertions. [Test](../test/impact.test.js#L109)
 - Identical paths in different projects get separate review results in input order. [Test](../test/impact.test.js#L128)
-- An empty, duplicate or oversized review input stops the batch. [Test](../test/impact.test.js#L150)
-<!-- tests 0522e53e7201d0a4f429f9d90af3af742446f9ef647134ae2e8d92ccd205617e -->
+- An empty, duplicate or oversized review input stops the batch. [Test](../test/impact.test.js#L154)
+<!-- tests 19315353417be57ec0bb89fc2e6c0760d74772c26f95f928feadb7a59eb7716c -->
 <!-- /smithers:examples -->
 
 ## Run from the project root

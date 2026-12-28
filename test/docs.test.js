@@ -83,3 +83,29 @@ test('Docs: Published guides can link to tests on GitHub without shipping test f
   write('.smithers/doc-tests.json', JSON.stringify({ $repository: 'example/adder' }));
   assert.notEqual(run().status, 0);
 });
+
+test('A checker started through a symlink still checks', t => {
+  const { dir, write, read } = project(t);
+  fs.symlinkSync(path.resolve(__dirname, '../docs'), path.join(dir, 'linked'));
+  const run = script => spawnSync(process.execPath, [path.join(dir, 'linked', script)], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH } });
+  const stale = run('check.mjs');
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /README\.md/);
+  for (const script of ['impact.mjs', 'watch.mjs']) assert.match(run(script).stderr, /Usage/);
+});
+
+test('A killed run leaves no lock that stops the next one, and a live run keeps its lock', t => {
+  const { dir, write } = project(t);
+  const state = path.join(dir, 'state');
+  fs.mkdirSync(state);
+  write('config.json', '{"repositories":[]}');
+  const run = () => spawnSync(process.execPath, [path.resolve(__dirname, '../docs/watch.mjs'), 'config.json', state], { cwd: dir, encoding: 'utf8' });
+  write('state/lock', String(process.pid));
+  assert.equal(run().status, 75);
+  const gone = spawnSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' }).stdout.trim();
+  write('state/lock', gone);
+  assert.notEqual(run().status, 75);
+  assert.equal(fs.existsSync(path.join(state, 'lock')), false);
+  write('state/pause', '');
+  assert.match(run().stdout, /Paused/);
+});

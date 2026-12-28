@@ -10,5 +10,8 @@
   ],
   "docs/impact.md": [
     "test/impact.test.js"
+  ],
+  "docs/watch.md": [
+    "test/watch.test.js"
   ]
 }
