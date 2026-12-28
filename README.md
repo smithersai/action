@@ -125,13 +125,20 @@ Timing varies by host. Any result mismatch fails the benchmark.
 
 | Gate | Observed |
 | --- | --- |
-| Lean 4.35.0 | 2 modules, 5 theorems on single-poll acceptance |
+| Lean 4.35.0 | 2 modules, 10 theorems on acceptance and cancellation |
 | Z3 | 3 satisfiable models with unsatisfiable counterexamples, 2 production files pinned |
 | [Safety audit](SAFETY.md) | 8 entries, zero drift |
-| Differential fuzz | 20,000 Lean comparisons and 20,000 malformed SHA checks |
+| Differential fuzz | 20,000 Lean verdict and cancellation comparisons, 20,000 malformed SHA checks |
 | Configuration, ns (median / p95 / p99 / IQR) | 2824 / 6740 / 20170 / 1312 |
 | Command escaping, ns (median / p95 / p99 / IQR) | 4897 / 10556 / 109273 / 2393 |
 
 The benchmark isolates first calls and alternates the warm sample order.
 The proofs model policy decisions. Review the JavaScript correspondence
-when updating pins. The fuzzer treats a request to sleep as an incomplete poll.
+when updating pins. The fuzzer interrupts the first requested sleep and checks the
+exact cancellation route. It covers responses decoded before, at and after the
+deadline. Run `node scripts/fuzz-controls.js` after the fuzzer to check that it
+detects four deliberate mistakes in temporary copies of the action.
+
+On Linux and macOS, the runner tests also interrupt real connections with
+`SIGINT` and `SIGTERM`. A loopback socket holds the dispatch open until the
+test delivers the signal. No Cloud credentials are needed.

@@ -4,6 +4,7 @@ node --check dist/index.js
 node --test
 bash scripts/verify.sh
 node scripts/fuzz.js
+node scripts/fuzz-controls.js
 node bench/run.js
 metrics=$(mktemp)
 trap 'rm -f "$metrics"' EXIT

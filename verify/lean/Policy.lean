@@ -66,3 +66,43 @@ example : accept true true false "blocked" = true :=
   (dispatchCheck true true "blocked").mpr (by simp)
 
 #print axioms dispatchCheck
+
+/-- One decoded poll after dispatch. A requested sleep is interrupted. Only
+a matching run ID establishes completion, even if its revision or time fails. -/
+def finished (r : String) : Bool :=
+  ["success", "failure", "cancelled", "error"].contains r
+
+def cancelAfterPoll (i s w timely : Bool) (r : String) : Bool :=
+  !(i && finished r) && !(timely && accept i s w r)
+
+/-- Interrupting a required check leaves exactly the matching terminal runs alone.
+This holds for every status string and every revision and deadline outcome. -/
+theorem requiredCleanup (i s timely : Bool) (r : String) :
+    cancelAfterPoll i s true timely r = !(i && finished r) := by
+  cases h : accept i s true r with
+  | false => simp [cancelAfterPoll, h]
+  | true =>
+    obtain ⟨hi, _, hr⟩ := (requiredCheck i s r).mp h
+    subst i; subst r
+    cases s <;> cases timely <;> decide
+
+/-- Dispatch-only mode can spare an additional run exactly when the observed
+unfinished run is timely and matches both the dispatch and expected revision. -/
+theorem cleanupDifference (i s timely : Bool) (r : String) :
+    (cancelAfterPoll i s true timely r = true ∧ cancelAfterPoll i s false timely r = false) ↔
+      i = true ∧ s = true ∧ timely = true ∧
+        r ∈ ["queued", "pending", "running", "waiting", "blocked"] := by
+  constructor
+  · rintro ⟨required, early⟩
+    rw [requiredCleanup] at required
+    have accepted : timely = true ∧ accept i s false r = true := by
+      simpa [cancelAfterPoll, required] using early
+    obtain ⟨hi, hs, ok | ⟨_, active⟩⟩ := (acceptanceIff i s false r).mp accepted.2
+    · subst i; subst r; simp [finished] at required
+    · exact ⟨hi, hs, accepted.1, active⟩
+  · rintro ⟨rfl, rfl, rfl, active⟩
+    simp at active
+    rcases active with h | h | h | h | h <;> subst r <;> decide
+
+#print axioms requiredCleanup
+#print axioms cleanupDifference
