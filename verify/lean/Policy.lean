@@ -53,3 +53,16 @@ theorem modeDifference (i s : Bool) (r : String) :
 
 #print axioms waitingRefinesDispatch
 #print axioms modeDifference
+
+/-- Without required completion, a matching observation is accepted exactly when it
+succeeded or is in one of the listed unfinished statuses. -/
+theorem dispatchCheck (i s : Bool) (r : String) :
+    accept i s false r = true ↔
+      i = true ∧ s = true ∧ (r = "success" ∨ r = "queued" ∨ r = "pending" ∨
+        r = "running" ∨ r = "waiting" ∨ r = "blocked") := by
+  simpa using acceptanceIff i s false r
+
+example : accept true true false "blocked" = true :=
+  (dispatchCheck true true "blocked").mpr (by simp)
+
+#print axioms dispatchCheck
