@@ -1,8 +1,8 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
-const { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync } = require('node:fs');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { mkdtempSync, rmSync, writeFileSync, mkdirSync, readdirSync, readFileSync, existsSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, dirname } = require('node:path');
 
@@ -195,6 +195,40 @@ test('A removed page or test association leaves no stale receipt', async t => {
 test('Invalid repository lists are refused before any work', async t => {
   const { run } = world(t);
   for (const repositories of [[], undefined, ['a'], ['a/b/c'], ['../x'], ['a/b', 'a/b']]) await assert.rejects(run({ repositories }), /OWNER\/REPO/);
+});
+
+test('A limit or a parallel setting below one is refused instead of reviewing nothing', async t => {
+  const { commit, run, receipt } = world(t);
+  commit('a/one', project(80));
+  for (const value of [0, -1, 1.5, '3', null]) {
+    await assert.rejects(run({ repositories: ['a/one'], parallel: value }), /parallel must be a positive integer/);
+    await assert.rejects(run({ repositories: ['a/one'], limit: value }), /limit must be a positive integer/);
+  }
+  assert.throws(() => receipt('a/one'), /ENOENT/);
+});
+
+test('A repository whose setup was cut short is finished by the next run', async t => {
+  const { commit, run, state } = world(t);
+  commit('a/one', project(80));
+  mkdirSync(join(state, 'git', 'a/one.git'), { recursive: true });
+  assert.equal((await run({ repositories: ['a/one'] })).reviewed, 1);
+});
+
+test('A lock left empty or by a dead process is taken over, and a live one is not', async t => {
+  const { acquire } = await import('../docs/watch.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'watch-lock-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const lock = join(dir, 'lock');
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  for (const left of [undefined, '', '0', 'x', String(dead)]) {
+    if (left !== undefined) writeFileSync(lock, left);
+    assert.equal(acquire(lock), true, `lock left as ${JSON.stringify(left)}`);
+    assert.equal(readFileSync(lock, 'utf8'), String(process.pid));
+    assert.equal(acquire(lock), false);
+    assert.deepEqual(readdirSync(dir), ['lock']);
+    rmSync(lock);
+  }
+  assert.throws(() => acquire(join(dir, 'absent', 'lock')), /ENOENT/);
 });
 
 test('One refused answer costs one page, not its batch', async t => {

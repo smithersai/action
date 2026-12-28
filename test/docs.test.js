@@ -59,10 +59,12 @@ test('rejects ambiguous markers, empty maps, paths outside the checkout and link
   write('README.md', read() + '<!-- smithers:examples -->');
   assert.notEqual(run('--write').status, 0);
   fs.symlinkSync('sum.test.js', path.join(dir, 'link.test.js'));
-  for (const map of [{}, { 'README.md': [] }, { 'README.md': ['../sum.test.js'] },
-    { 'README.md': ['link.test.js'] }, { 'README.md': ['sum.test.js', 'sum.test.js'] }]) {
+  for (const [map, reason] of [[{}, /nonempty documentation map/], [{ 'README.md': [] }, /distinct test paths/],
+    [{ 'README.md': ['../sum.test.js'] }, /Invalid documentation or test path/],
+    [{ 'README.md': ['link.test.js'] }, /regular files inside the checkout/],
+    [{ 'README.md': ['sum.test.js', 'sum.test.js'] }, /distinct test paths/]]) {
     write('.smithers/doc-tests.json', JSON.stringify(map));
-    assert.throws(() => pairs(dir));
+    assert.throws(() => pairs(dir), reason);
   }
 });
 

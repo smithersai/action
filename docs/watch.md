@@ -13,7 +13,7 @@ no checkout, runs no repository code and pushes nothing.
 - One model request never mixes repositories, and a file that matches a known credential format is never sent. [Test](../test/watch.test.js#L114)
 - The report says why a contradicted page has no drafted correction. [Test](../test/watch.test.js#L126)
 - A map in the config covers a repository that has none. A changed test goes first even if its page was never reviewed. [Test](../test/watch.test.js#L153)
-<!-- tests a913214e10adc51338e8f659a540431272e90603a33097b64883666d4314d136 -->
+<!-- tests 72e75630599b0e97fe317295366322fc73da7d02b245516f2079994090009aea -->
 <!-- /smithers:examples -->
 
 ## Run it
@@ -42,8 +42,8 @@ List the repositories in a config file:
 | `model` | `claude-*` uses Anthropic. `gpt-*` uses OpenAI. | Required |
 | `executable` | A model CLI, or a wrapper that selects its login. Without it the review needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and drafting a correction also needs `claude` or `codex` on `PATH`. | None |
 | `maps` | Page maps for repositories that have no `.smithers/doc-tests.json`, by repository name. The repository's own file wins. | None |
-| `limit` | Most pages one run reviews. The rest wait for the next run. A page that failed goes behind them until it changes. | 30 |
-| `parallel` | Model requests at one time. | 3 |
+| `limit` | Most pages one run reviews, at least 1. The rest wait for the next run. A page that failed goes behind them until it changes. | 30 |
+| `parallel` | Model requests at one time, at least 1. | 3 |
 
 ```sh
 node docs/watch.mjs config.json /path/to/state

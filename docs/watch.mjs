@@ -1,7 +1,7 @@
 // Watch many repositories from one trusted machine. Reads Git objects only: no
 // checkout is made and no repository code runs.
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isMain } from './main.mjs';
@@ -61,10 +61,14 @@ const git = async (dir, ...args) => (await exec('git', ['-C', dir, ...args], {
 // One bare repository per project, trees only. Blobs arrive when they are read.
 async function refresh(state, repository, remote) {
   const dir = join(state, 'git', repository + '.git');
-  if (!existsSync(dir)) {
+  // The partial clone filter is written last, so a run stopped during setup
+  // leaves a repository the next run finishes instead of one that never fetches.
+  const ready = existsSync(join(dir, 'config')) &&
+    await git(dir, 'config', '--file', join(dir, 'config'), '--get', 'remote.origin.partialclonefilter').then(Boolean, () => false);
+  if (!ready) {
     mkdirSync(dir, { recursive: true });
     await git(dir, 'init', '-q', '--bare');
-    await git(dir, 'remote', 'add', 'origin', remote(repository));
+    await git(dir, 'config', 'remote.origin.url', remote(repository));
     await git(dir, 'config', 'remote.origin.promisor', 'true');
     await git(dir, 'config', 'remote.origin.partialclonefilter', 'blob:none');
   }
@@ -115,12 +119,34 @@ export function report({ repositories, deferred, failures }) {
   return lines.join('\n');
 }
 
+// Take the lock, or return false when a run that is still alive holds it. The
+// lock appears with its process ID already inside, so one without a live ID was
+// left behind: by a killed run, or by a write that failed on a full disk.
+export function acquire(lock) {
+  const running = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+  const holder = existsSync(lock) ? readFileSync(lock, 'utf8') : undefined;
+  if (holder !== undefined && !(/^[1-9]\d*$/.test(holder) && running(Number(holder)))) rmSync(lock);
+  const claim = `${lock}.${process.pid}`;
+  try {
+    writeFileSync(claim, String(process.pid));
+    linkSync(claim, lock);
+    return true;
+  } catch (error) {
+    if (error.code === 'EEXIST') return false;
+    throw error;
+  } finally { rmSync(claim, { force: true }); }
+}
+
 // `review` and `propose` are injected so the scan can be tested without a model.
 export async function watch(config, state, { review, propose, remote = r => `git@github.com:${r}.git`, log = console.log }) {
   const { repositories, maps = {}, limit = 30, parallel = 3 } = config;
   if (!Array.isArray(repositories) || !repositories.length || new Set(repositories).size !== repositories.length ||
       repositories.some(r => !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(r))) {
     throw new Error('Expected distinct repositories in OWNER/REPO form');
+  }
+  for (const [name, value] of Object.entries({ limit, parallel })) {
+    // Zero workers would review nothing and still report success.
+    if (!Number.isSafeInteger(value) || value < 1) throw new Error(name + ' must be a positive integer');
   }
   for (const name of Object.keys(maps)) if (!repositories.includes(name)) throw new Error('The map for ' + name + ' is not in repositories');
   const failures = [], scanned = new Map(), queue = [];
@@ -228,11 +254,7 @@ if (isMain(import.meta.url)) {
   mkdirSync(state, { recursive: true, mode: 0o700 });
   const pause = join(state, 'pause'), lock = join(state, 'lock');
   if (existsSync(pause)) { console.log('Paused by', pause); process.exit(0); }
-  // A killed run leaves its lock behind. Its process ID says whether it still runs.
-  const running = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
-  const holder = Number(existsSync(lock) && readFileSync(lock, 'utf8'));
-  if (holder && !running(holder)) rmSync(lock);
-  try { writeFileSync(lock, String(process.pid), { flag: 'wx' }); } catch { console.error('Another run holds', lock); process.exit(75); }
+  if (!acquire(lock)) { console.error('Another run holds', lock); process.exit(75); }
   try {
     const { proposeEdit, reviewBatch } = await import('./review.mjs');
     const runtime = { timeoutMs: 600000, ...(config.executable ? { executable: config.executable } : {}) };

@@ -11,8 +11,8 @@ List the affected pages and test files in
 <!-- smithers:examples -->
 - An assertion change makes the page stale. Refresh preserves surrounding prose. [Test](../test/docs.test.js#L26)
 - Missing, failing, skipped and empty examples prevent a refresh. [Test](../test/docs.test.js#L44)
-- Published guides can link to tests on GitHub without shipping test files. [Test](../test/docs.test.js#L69)
-<!-- tests a885d111c6601653f5a0338f0fcc09c8ce5c0ff16f3128d4ce517cffb72471ba -->
+- Published guides can link to tests on GitHub without shipping test files. [Test](../test/docs.test.js#L71)
+<!-- tests d4684c89ab4c650048812bbd4126563af9af1886c131f392fb599313d99a22e8 -->
 <!-- /smithers:examples -->
 
 From the project root, run `node docs/check.mjs --write` in this repository, or

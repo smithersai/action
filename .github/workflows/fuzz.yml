@@ -14,4 +14,4 @@ jobs:
         with:
           node-version: 26.15.1
       - run: sudo apt-get update && sudo apt-get install -y elan z3
-      - run: cd verify/lean && lake build && cd ../.. && node scripts/fuzz.js
+      - run: cd verify/lean && lake build && cd ../.. && node scripts/fuzz.js && node scripts/fuzz-controls.js
