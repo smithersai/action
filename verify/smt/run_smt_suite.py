@@ -11,7 +11,7 @@ args = parser.parse_args()
 base = Path('verify/smt')
 proofs = [base / 'proofs' / (name + '.smt2') for name in ('dispatch', 'result', 'output')]
 paths = [Path('dist/index.js'), Path('action.yml'), *proofs]
-pins = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+pins = {p.as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
 if pins != json.loads((base / 'model_pins.json').read_text()):
     raise SystemExit('model pin drift')
 if not args.check:
