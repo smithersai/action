@@ -75,12 +75,13 @@ async function refresh(state, repository, remote) {
   }
   await git(dir, 'fetch', '-q', '--depth', '1', '--no-tags', '--filter=blob:none', 'origin', '+main:refs/heads/main');
   const head = (await git(dir, 'rev-parse', 'refs/heads/main')).trim();
-  const blobs = {};
+  const blobs = Object.create(null);
   for (const row of (await git(dir, 'ls-tree', '-r', '-z', head)).split('\0')) {
     const match = /^100(?:644|755) blob ([0-9a-f]+)\t(.+)$/s.exec(row);
-    if (match && safePath(match[2])) blobs[match[2]] = match[1];
+    if (match) blobs[match[2]] = match[1];
   }
   const show = async path => {
+    if (!safePath(path)) throw new Error('Invalid input path');
     const text = await git(dir, 'cat-file', 'blob', blobs[path]);
     if (!text.trim() || secret.test(text)) throw new Error('Check ' + path + ' before review');
     return { path, contents: text };
@@ -99,7 +100,29 @@ async function pool(items, size, work) {
   }));
 }
 
-export function report({ repositories, deferred, failures }) {
+// Filename hints identify work to investigate, never evidence. Only paths and
+// object IDs are needed. A new gap stays visible even on later, quiet runs.
+function gaps(state, repository, { blobs, head }, map) {
+  const file = join(state, 'inventory', repository + '.json');
+  const before = readJson(file, null);
+  const pending = new Set(before?.changed);
+  const linked = new Set(Object.values(map).flat());
+  const guides = [], tests = [], changed = [], ids = Object.create(null);
+  for (const [path, id] of Object.entries(blobs)) {
+    if (Object.hasOwn(map, path) || linked.has(path) ||
+        /(^|\/)(node_modules|vendor|third[_-]party|\.git|\.jj|\.yarn|\.pnpm|dist|coverage|target)\//i.test(path)) continue;
+    if (/\.(mdx?|markdown|mdoc|rst|adoc|mdown|txt)$/i.test(path)) guides.push(path);
+    else if (/\.(?:[cm]?[jt]sx?|py|rb|sh|bash|zig|rs|go|vibe|cpp|c|cc|cs|java|kt|swift|lua|lean|exs?|sol|scala|php|dart|jl|hs|bats)$/i.test(path) &&
+        /(^|\/)(__tests__|tests?|specs?|e2e|integration-tests|unit-tests|smoke|conformance)\/|(^|[\/._-])(tests?|specs?|e2e|doctest|smoke)[._-]|Tests?\.(java|kt|swift|scala|cs)$/i.test(path)) tests.push(path);
+    else continue;
+    ids[path] = id;
+    if (before && (pending.has(path) || before.ids[path] !== id)) changed.push(path);
+  }
+  saveJson(file, { ids, changed });
+  return { head, guides, tests, changed };
+}
+
+export function report({ repositories, deferred, failures, inventory }) {
   const lines = ['# Documentation review', ''];
   const pages = repositories.flatMap(r => Object.entries(r.pages ?? {}).map(([page, v]) => ({ repository: r.repository, head: r.head, page, ...v })));
   const open = pages.filter(p => p.needsUpdate);
@@ -107,6 +130,7 @@ export function report({ repositories, deferred, failures }) {
   const covered = repositories.filter(r => Object.keys(r.pages ?? {}).length).length;
   lines.push(`${pages.length} pages reviewed in ${covered} of ${repositories.length} repositories. ${wrong.length} contradict a test, ` +
     `${open.length - wrong.length} make a promise no mapped test checks, ${deferred} wait for the next run.`, '');
+  if (inventory) lines.push(`See unlinked.json for ${inventory.unlinkedGuides} unmapped documents and ${inventory.unlinkedTests} possible tests. ${inventory.changedUnlinked} are new, edited or no longer linked since monitoring began.`, '');
   for (const [title, group] of [['Pages a test contradicts', wrong], ['Pages with an unchecked promise', open.filter(p => !wrong.includes(p))]]) {
     if (!group.length) continue;
     lines.push('## ' + title, '');
@@ -157,6 +181,7 @@ export async function watch(config, state, { review, propose, remote = r => `git
     throw new Error('Expected exclusion lists by repository and path');
   }
   const failures = [], scanned = new Map(), queue = [];
+  const unlinked = {};
   let mapped = 0;
   const recordPath = r => join(state, 'repos', r + '.json');
   const patchPath = (r, page) => join('patches', r, page + '.patch');
@@ -184,6 +209,7 @@ export async function watch(config, state, { review, propose, remote = r => `git
         const skipped = new Set(list);
         for (const page of names) active[page] = map[page].filter(path => !skipped.has(path));
       }
+      unlinked[repository] = gaps(state, repository, source, map);
       record.head = source.head;
       for (const page of Object.keys(record.pages)) {
         if (Object.hasOwn(map, page)) continue;
@@ -304,13 +330,16 @@ export async function watch(config, state, { review, propose, remote = r => `git
       log(findings.some(f => f.severity === 'error') ? 'contradicted' : needsUpdate ? 'unchecked' : 'ok', repository, page, reason);
     }
   });
-  const summary = { repositories: [...scanned.values()], deferred: queue.length - taken.length, failures };
+  saveJson(join(state, 'unlinked.json'), unlinked);
+  const count = key => Object.values(unlinked).reduce((n, row) => n + row[key].length, 0);
+  const inventory = { unlinkedGuides: count('guides'), unlinkedTests: count('tests'), changedUnlinked: count('changed') };
+  const summary = { repositories: [...scanned.values()], deferred: queue.length - taken.length, failures, inventory };
   save(join(state, 'report.md'), report(summary));
   const pages = summary.repositories.flatMap(r => Object.values(r.pages));
   const contradicted = pages.filter(p => p.findings.some(f => f.severity === 'error')).length;
   const status = {
     finished: new Date().toISOString(), repositories: repositories.length,
-    mapped, reviewedRepositories: summary.repositories.filter(r => Object.keys(r.pages).length).length,
+    mapped, ...inventory, reviewedRepositories: summary.repositories.filter(r => Object.keys(r.pages).length).length,
     pages: pages.length, contradicted, unchecked: pages.filter(p => p.needsUpdate).length - contradicted,
     reviewed, deferred: summary.deferred, failures: failures.length
   };

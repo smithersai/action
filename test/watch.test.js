@@ -371,3 +371,48 @@ test('The report counts only repositories with current reviews', async t => {
   await run({ repositories: ['a/one', 'a/two'], limit: 1 });
   assert.match(readFileSync(join(state, 'report.md'), 'utf8'), /1 of 2 repositories/);
 });
+
+test('Docs: Unlinked guides and possible tests stay on the work list until mapped or removed. Their contents stay out of model requests.', async t => {
+  const { commit, run, state, requests } = world(t);
+  const config = { repositories: ['a/one'] };
+  const inventory = () => JSON.parse(readFileSync(join(state, 'unlinked.json'), 'utf8'))['a/one'];
+  const guide = 'docs/Other Guide.mdx', example = 'src/port_test.go';
+  commit('a/one', { ...project(80), [guide]: 'unmapped text', [example]: 'unmapped test',
+    'vendor/test/sample.js': 'ignore', 'node_modules/example/README.md': 'ignore',
+    'docs/manual.rst': 'manual', 'tests/test_port.py': 'test' });
+  const result = await run(config);
+  assert.deepEqual([result.unlinkedGuides, result.unlinkedTests], [2, 2]);
+  assert.deepEqual(requests, [['README.md']]);
+  assert.deepEqual(inventory().guides, [guide, 'docs/manual.rst']);
+  assert.deepEqual(inventory().tests, [example, 'tests/test_port.py']);
+  assert.deepEqual(inventory().changed, []);
+  assert.doesNotMatch(JSON.stringify(inventory()), /unmapped text|unmapped test/);
+
+  commit('a/one', { [example]: 'test changed', 'another.md': 'new page', [guide]: null });
+  assert.equal((await run(config)).reviewed, 0);
+  assert.deepEqual(inventory().changed, ['another.md', example]);
+  assert.equal((await run(config)).reviewed, 0);
+  assert.deepEqual(inventory().changed, ['another.md', example]);
+  commit('a/one', { ...project(80, { 'README.md': ['test/port.test.js'], 'another.md': [example] }),
+    [example]: 'assert(port() === 80)' });
+  assert.equal((await run(config)).reviewed, 1);
+  assert.deepEqual(inventory().changed, []);
+  assert.deepEqual(inventory().guides, ['docs/manual.rst']);
+  assert.deepEqual(inventory().tests, ['tests/test_port.py']);
+});
+
+test('A vanished association is flagged even when neither file changed, and a failed fetch cannot publish old inventory', async t => {
+  const { commit, run, state } = world(t);
+  const config = { repositories: ['a/one'] };
+  const inventory = () => JSON.parse(readFileSync(join(state, 'unlinked.json'), 'utf8'));
+  commit('a/one', { ...project(80, { 'README.md': ['test/port.test.js'], 'docs/other.md': ['src/other.spec.ts'] }),
+    'docs/other.md': 'port 80', 'src/other.spec.ts': 'assert(port() === 80)' });
+  await run(config);
+  commit('a/one', project(80));
+  const result = await run(config);
+  assert.equal(result.changedUnlinked, 2);
+  assert.deepEqual(inventory()['a/one'].changed, ['docs/other.md', 'src/other.spec.ts']);
+  rmSync(join(state, '..', 'remote', 'a', 'one'), { recursive: true });
+  assert.equal((await run(config)).failures, 1);
+  assert.deepEqual(inventory(), {});
+});

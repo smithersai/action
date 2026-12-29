@@ -18,7 +18,8 @@ no checkout, runs no repository code and pushes nothing.
 - On the first pass, each project gets a turn before another gets a second page. [Test](../test/watch.test.js#L283)
 - Turning off batch retries leaves a failed request due without making extra calls. [Test](../test/watch.test.js#L309)
 - A suite exclusion removes the test from review. A page with no active tests loses its verdict and patch. [Test](../test/watch.test.js#L319)
-<!-- tests a69fac8bc9eadef4253779fb1a194b75722db50e20d5d06ccfc52b6456e40b36 -->
+- Unlinked guides and possible tests stay on the work list until mapped or removed. Their contents stay out of model requests. [Test](../test/watch.test.js#L375)
+<!-- tests c35798216cf30f7ccc210fae4037e79953b71adee9c4ca7388e98ebdc97b98e5 -->
 <!-- /smithers:examples -->
 
 ## Run it
@@ -73,6 +74,7 @@ in the failure report until at least one mapped test is active.
 | --- | --- |
 | `report.md` | Pages that need an update, with the line and the assertion |
 | `patches/OWNER/REPO/` | Drafted corrections for pages a test contradicts. Review each one, then apply it with `git apply`. |
+| `unlinked.json` | Paths of unmapped documents and possible tests, grouped by repository at the scanned revision |
 | `status.json` | Counts for the last run |
 | `repos/` | The last review of each page and the Git blobs it covered |
 | `log.jsonl` | Every review |
@@ -82,6 +84,13 @@ count requires a successful fetch and a nonempty map. The
 `reviewedRepositories` count requires at least one review matching the
 current page and test contents. If a refresh fails, its old reviews stay on
 disk for recovery and are excluded from that run’s totals.
+
+Use `unlinked.json` to find gaps in the page maps. The first scan lists
+unlinked files. Later scans mark new or edited files and files that lose
+their links under `changed` until someone maps or removes them. The list
+uses documentation extensions and common test names and skips dependency
+and build directories. Inspect the files before linking them. These hints
+do not trigger model requests or change the exit status.
 
 An `error` means a test contradicts the page. A `warning` means no mapped test
 checks the claim. Exit status 2 means some page was not reviewed, and
