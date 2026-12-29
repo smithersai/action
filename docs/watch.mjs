@@ -104,7 +104,8 @@ export function report({ repositories, deferred, failures }) {
   const pages = repositories.flatMap(r => Object.entries(r.pages ?? {}).map(([page, v]) => ({ repository: r.repository, head: r.head, page, ...v })));
   const open = pages.filter(p => p.needsUpdate);
   const wrong = open.filter(p => p.findings.some(f => f.severity === 'error'));
-  lines.push(`${pages.length} pages reviewed in ${repositories.length} repositories. ${wrong.length} contradict a test, ` +
+  const covered = repositories.filter(r => Object.keys(r.pages ?? {}).length).length;
+  lines.push(`${pages.length} pages reviewed in ${covered} of ${repositories.length} repositories. ${wrong.length} contradict a test, ` +
     `${open.length - wrong.length} make a promise no mapped test checks, ${deferred} wait for the next run.`, '');
   for (const [title, group] of [['Pages a test contradicts', wrong], ['Pages with an unchecked promise', open.filter(p => !wrong.includes(p))]]) {
     if (!group.length) continue;
@@ -140,7 +141,7 @@ export function acquire(lock) {
 
 // `review` and `propose` are injected so the scan can be tested without a model.
 export async function watch(config, state, { review, propose, remote = r => `git@github.com:${r}.git`, log = console.log }) {
-  const { repositories, maps = {}, limit = 30, parallel = 3 } = config;
+  const { repositories, maps = {}, exclusions = {}, limit = 30, parallel = 3 } = config;
   if (!Array.isArray(repositories) || !repositories.length || new Set(repositories).size !== repositories.length ||
       repositories.some(r => !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(r))) {
     throw new Error('Expected distinct repositories in OWNER/REPO form');
@@ -151,6 +152,10 @@ export async function watch(config, state, { review, propose, remote = r => `git
   }
   if (config.retryBatch !== undefined && typeof config.retryBatch !== 'boolean') throw new Error('retryBatch must be a boolean');
   for (const name of Object.keys(maps)) if (!repositories.includes(name)) throw new Error('The map for ' + name + ' is not in repositories');
+  if (!exclusions || typeof exclusions !== 'object' || Array.isArray(exclusions) ||
+      Object.entries(exclusions).some(([name, file]) => !repositories.includes(name) || typeof file !== 'string' || !safePath(file))) {
+    throw new Error('Expected exclusion lists by repository and path');
+  }
   const failures = [], scanned = new Map(), queue = [];
   let mapped = 0;
   const recordPath = r => join(state, 'repos', r + '.json');
@@ -166,6 +171,19 @@ export async function watch(config, state, { review, propose, remote = r => `git
       const names = Object.keys(map).filter(key => key !== '$repository');
       if (names.some(page => !safePath(page) || map[page].some(test => !safePath(test)) ||
           new Set(map[page]).size !== map[page].length)) throw new Error('Invalid page or test paths');
+      // Filter before comparing blobs so disabling a test invalidates its
+      // verdict and re-enabling the same bytes schedules a fresh review.
+      const active = { ...map };
+      const file = exclusions[repository];
+      if (file) {
+        if (!source.blobs[file]) throw new Error('Missing exclusion list: ' + file);
+        const list = JSON.parse((await source.show(file)).contents);
+        if (!Array.isArray(list) || list.some(path => typeof path !== 'string' || !safePath(path))) {
+          throw new Error('Invalid exclusion list: ' + file);
+        }
+        const skipped = new Set(list);
+        for (const page of names) active[page] = map[page].filter(path => !skipped.has(path));
+      }
       record.head = source.head;
       for (const page of Object.keys(record.pages)) {
         if (Object.hasOwn(map, page)) continue;
@@ -174,7 +192,7 @@ export async function watch(config, state, { review, propose, remote = r => `git
       }
       for (const pages of [record.seen ?? {}, record.failed ?? {}]) for (const page of Object.keys(pages)) if (!Object.hasOwn(map, page)) delete pages[page];
       if (!names.length) throw new Error('No documentation map or mapped pages');
-      const pending = due(map, source.blobs, record.pages, record.seen);
+      const pending = due(active, source.blobs, record.pages, record.seen);
       // Preserve the old blobs for priority and change detection, never the
       // finding or patch. The old verdict is only valid for those input bytes.
       for (const { page } of pending) {
@@ -189,7 +207,8 @@ export async function watch(config, state, { review, propose, remote = r => `git
       const first = Object.keys(record.pages).length === 0;
       let priority = first;
       for (const job of pending) {
-        if (job.reason === 'missing') failures.push({ repository, page: job.page, message: 'missing or unsupported path: ' + job.missing.join(', ') });
+        if (!job.tests.length) failures.push({ repository, page: job.page, message: 'No active mapped test after exclusions in ' + file });
+        else if (job.reason === 'missing') failures.push({ repository, page: job.page, message: 'missing or unsupported path: ' + job.missing.join(', ') });
         else {
           record.seen ??= {};
           record.seen[job.page] ??= job.blobs;

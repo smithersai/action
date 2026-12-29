@@ -17,7 +17,8 @@ no checkout, runs no repository code and pushes nothing.
 - A project with no map or a malformed map is reported as unreviewed. [Test](../test/watch.test.js#L274)
 - On the first pass, each project gets a turn before another gets a second page. [Test](../test/watch.test.js#L283)
 - Turning off batch retries leaves a failed request due without making extra calls. [Test](../test/watch.test.js#L309)
-<!-- tests e888f8fdff5f3d23b9da3cb0937b15ff350f5c9c06879a989dc0fbd0401bb9e2 -->
+- A suite exclusion removes the test from review. A page with no active tests loses its verdict and patch. [Test](../test/watch.test.js#L319)
+<!-- tests a69fac8bc9eadef4253779fb1a194b75722db50e20d5d06ccfc52b6456e40b36 -->
 <!-- /smithers:examples -->
 
 ## Run it
@@ -46,6 +47,7 @@ List the repositories in a config file:
 | `model` | `claude-*` uses Anthropic. `gpt-*` uses OpenAI. | Required |
 | `executable` | A model CLI, or a wrapper that selects its login. Without it the review needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and drafting a correction also needs `claude` or `codex` on `PATH`. | None |
 | `maps` | Page maps for repositories that have no `.smithers/doc-tests.json`, by repository name. The repository's own file wins. | None |
+| `exclusions` | Optional paths to JSON arrays of test files the suite skips, keyed by repository. The watcher reads these lists on `main`. A missing or invalid list blocks review for that repository. |
 | `limit` | Most pages one run reviews, at least 1. Changed tests have priority. For new pages, the watcher gives projects without a review a turn first. The rest wait for the next run. A page that failed goes behind them until it changes. | 30 |
 | `retryBatch` | Set to `false` to keep failed batches for the next run without sending individual follow-up requests. | `true` |
 | `parallel` | Model requests at one time, at least 1. | 3 |
@@ -58,6 +60,12 @@ The executable starts with an empty home directory and none of your environment
 except `PATH` and the provider's credential variables, such as
 `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`. A wrapper that uses a stored
 login must set `HOME`, `USER` and the CLI's config directory itself.
+
+If a test runner skips files listed in `docs/stale-tests.json`, add
+`"exclusions": {"OWNER/REPO": "docs/stale-tests.json"}` to the config.
+List paths relative to the repository root. Changing the active tests
+invalidates the previous review. A page with every test excluded stays
+in the failure report until at least one mapped test is active.
 
 ## Read the result
 

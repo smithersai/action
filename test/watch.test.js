@@ -315,3 +315,59 @@ test('Docs: Turning off batch retries leaves a failed request due without making
   assert.deepEqual([calls, failed.failures, failed.pages], [1, 2, 0]);
   assert.equal((await run(config)).reviewed, 2);
 });
+
+test('Docs: A suite exclusion removes the test from review. A page with no active tests loses its verdict and patch.', async t => {
+  const { commit, run, receipt, requests, state } = world(t);
+  const file = 'docs/excluded.json', name = 'a/one', page = 'README.md', first = 'test/port.test.js';
+  const other = 'test/old.test.js', config = { repositories: [name], exclusions: { [name]: file } };
+  commit(name, { ...project(80, { [page]: [first, other] }), [file]: JSON.stringify([other]),
+    [other]: 'assert(port() === 90)', [first]: 'assert(port() === 81)' });
+  const seen = [];
+  const options = {
+    review: async ([pair]) => {
+      seen.push(pair.tests.map(t => t.path));
+      return [{ needsUpdate: true, findings: [{ file: page, line: 1, severity: 'error', message: 'port changed' }] }];
+    },
+    propose: async () => 'proposed correction'
+  };
+  assert.equal((await run(config, options)).reviewed, 1);
+  assert.deepEqual(seen, [[first]]);
+  const patch = join(state, receipt(name).pages[page].patch);
+  assert.ok(existsSync(patch));
+
+  commit(name, { [file]: JSON.stringify([first, other]) });
+  const blocked = await run(config);
+  assert.deepEqual([blocked.pages, blocked.deferred, blocked.failures], [0, 0, 1]);
+  assert.match(blocked.details[0].message, /no active mapped test/i);
+  assert.equal(receipt(name).pages[page], undefined);
+  assert.equal(existsSync(patch), false);
+  assert.deepEqual(requests, []);
+  assert.equal((await run(config)).failures, 1);
+
+  commit(name, { [file]: JSON.stringify([first]) });
+  assert.equal((await run(config, options)).reviewed, 1);
+  assert.deepEqual(seen, [[first], [other]]);
+});
+
+test('An unreadable or invalid exclusion list never enables all tests', async t => {
+  const { commit, run, requests } = world(t);
+  const file = 'skip.json', config = { repositories: ['a/one'], exclusions: { 'a/one': file } };
+  commit('a/one', project(80));
+  assert.equal((await run(config)).failures, 1);
+  for (const invalid of ['{}', '[null]', '["../test.js"]', 'not json']) {
+    commit('a/one', { [file]: invalid });
+    const result = await run(config);
+    assert.deepEqual([result.failures, result.pages, result.mapped], [1, 0, 0]);
+    assert.deepEqual(requests, []);
+  }
+  await assert.rejects(run({ ...config, exclusions: { 'a/two': file } }), /exclusion/i);
+  await assert.rejects(run({ ...config, exclusions: { 'a/one': '../skip.json' } }), /exclusion/i);
+});
+
+test('The report counts only repositories with current reviews', async t => {
+  const { commit, run, state } = world(t);
+  commit('a/one', project(80));
+  commit('a/two', project(81));
+  await run({ repositories: ['a/one', 'a/two'], limit: 1 });
+  assert.match(readFileSync(join(state, 'report.md'), 'utf8'), /1 of 2 repositories/);
+});
