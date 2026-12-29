@@ -13,7 +13,11 @@ no checkout, runs no repository code and pushes nothing.
 - One model request never mixes repositories, and a file that matches a known credential format is never sent. [Test](../test/watch.test.js#L114)
 - The report says why a contradicted page has no drafted correction. [Test](../test/watch.test.js#L126)
 - A map in the config covers a repository that has none. A changed test goes first even if its page was never reviewed. [Test](../test/watch.test.js#L153)
-<!-- tests 72e75630599b0e97fe317295366322fc73da7d02b245516f2079994090009aea -->
+- A failed refresh, changed inputs or a missing file cannot count a prior review or offer its old patch. [Test](../test/watch.test.js#L247)
+- A project with no map or a malformed map is reported as unreviewed. [Test](../test/watch.test.js#L274)
+- On the first pass, each project gets a turn before another gets a second page. [Test](../test/watch.test.js#L283)
+- Turning off batch retries leaves a failed request due without making extra calls. [Test](../test/watch.test.js#L309)
+<!-- tests e888f8fdff5f3d23b9da3cb0937b15ff350f5c9c06879a989dc0fbd0401bb9e2 -->
 <!-- /smithers:examples -->
 
 ## Run it
@@ -42,7 +46,8 @@ List the repositories in a config file:
 | `model` | `claude-*` uses Anthropic. `gpt-*` uses OpenAI. | Required |
 | `executable` | A model CLI, or a wrapper that selects its login. Without it the review needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and drafting a correction also needs `claude` or `codex` on `PATH`. | None |
 | `maps` | Page maps for repositories that have no `.smithers/doc-tests.json`, by repository name. The repository's own file wins. | None |
-| `limit` | Most pages one run reviews, at least 1. The rest wait for the next run. A page that failed goes behind them until it changes. | 30 |
+| `limit` | Most pages one run reviews, at least 1. Changed tests have priority. For new pages, the watcher gives projects without a review a turn first. The rest wait for the next run. A page that failed goes behind them until it changes. | 30 |
+| `retryBatch` | Set to `false` to keep failed batches for the next run without sending individual follow-up requests. | `true` |
 | `parallel` | Model requests at one time, at least 1. | 3 |
 
 ```sh
@@ -63,6 +68,12 @@ login must set `HOME`, `USER` and the CLI's config directory itself.
 | `status.json` | Counts for the last run |
 | `repos/` | The last review of each page and the Git blobs it covered |
 | `log.jsonl` | Every review |
+
+The status counts configured projects under `repositories`. The `mapped`
+count requires a successful fetch and a nonempty map. The
+`reviewedRepositories` count requires at least one review matching the
+current page and test contents. If a refresh fails, its old reviews stay on
+disk for recovery and are excluded from that run’s totals.
 
 An `error` means a test contradicts the page. A `warning` means no mapped test
 checks the claim. Exit status 2 means some page was not reviewed, and

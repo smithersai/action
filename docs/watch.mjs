@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { impact } from './impact.mjs';
 import { isMain } from './main.mjs';
 
 const exec = promisify(execFile);
@@ -34,7 +35,7 @@ export function due(map, blobs, reviewed = {}, seen = {}) {
     const testChanges = [...changed.filter(path => path !== page), ...removed];
     jobs.push({
       page, tests, blobs: now,
-      reason: testChanges.length ? 'tests changed' : done ? 'page changed' : 'new',
+      reason: testChanges.length ? 'tests changed' : done || changed.includes(page) ? 'page changed' : 'new',
       ...(testChanges.length ? { testChanges, stale: !changed.includes(page) } : {})
     });
   }
@@ -148,16 +149,23 @@ export async function watch(config, state, { review, propose, remote = r => `git
     // Zero workers would review nothing and still report success.
     if (!Number.isSafeInteger(value) || value < 1) throw new Error(name + ' must be a positive integer');
   }
+  if (config.retryBatch !== undefined && typeof config.retryBatch !== 'boolean') throw new Error('retryBatch must be a boolean');
   for (const name of Object.keys(maps)) if (!repositories.includes(name)) throw new Error('The map for ' + name + ' is not in repositories');
   const failures = [], scanned = new Map(), queue = [];
+  let mapped = 0;
   const recordPath = r => join(state, 'repos', r + '.json');
   const patchPath = (r, page) => join('patches', r, page + '.patch');
   let reviewed = 0;
   await pool(repositories, 6, async repository => {
     const record = readJson(recordPath(repository), { repository, pages: {} });
+    let available = false;
     try {
       const source = await refresh(state, repository, remote);
       const map = source.blobs[manifest] ? JSON.parse((await source.show(manifest)).contents) : maps[repository] ?? {};
+      impact(map, []); // Reject malformed dependencies before altering any receipts.
+      const names = Object.keys(map).filter(key => key !== '$repository');
+      if (names.some(page => !safePath(page) || map[page].some(test => !safePath(test)) ||
+          new Set(map[page]).size !== map[page].length)) throw new Error('Invalid page or test paths');
       record.head = source.head;
       for (const page of Object.keys(record.pages)) {
         if (Object.hasOwn(map, page)) continue;
@@ -165,23 +173,51 @@ export async function watch(config, state, { review, propose, remote = r => `git
         rmSync(join(state, patchPath(repository, page)), { force: true });
       }
       for (const pages of [record.seen ?? {}, record.failed ?? {}]) for (const page of Object.keys(pages)) if (!Object.hasOwn(map, page)) delete pages[page];
-      for (const job of due(map, source.blobs, record.pages, record.seen)) {
+      if (!names.length) throw new Error('No documentation map or mapped pages');
+      const pending = due(map, source.blobs, record.pages, record.seen);
+      // Preserve the old blobs for priority and change detection, never the
+      // finding or patch. The old verdict is only valid for those input bytes.
+      for (const { page } of pending) {
+        if (!record.pages[page]) continue;
+        record.seen ??= {};
+        record.seen[page] = record.pages[page].blobs;
+        delete record.pages[page];
+        rmSync(join(state, patchPath(repository, page)), { force: true });
+      }
+      available = true;
+      mapped++;
+      const first = Object.keys(record.pages).length === 0;
+      let priority = first;
+      for (const job of pending) {
         if (job.reason === 'missing') failures.push({ repository, page: job.page, message: 'missing or unsupported path: ' + job.missing.join(', ') });
         else {
-          if (!record.pages[job.page]) record.seen = { [job.page]: job.blobs, ...record.seen };
-          queue.push({ repository, source, ...job, retry: record.failed?.[job.page] === JSON.stringify(job.blobs) });
+          record.seen ??= {};
+          record.seen[job.page] ??= job.blobs;
+          const retry = record.failed?.[job.page] === JSON.stringify(job.blobs);
+          queue.push({ repository, source, ...job, priority: priority && !retry, retry });
+          if (!retry) priority = false;
         }
       }
     } catch (error) {
+      // A patch is only useful against known current inputs. If an old
+      // patch is dropped, re-review that page once the source is reachable.
+      for (const [page, value] of Object.entries(record.pages)) {
+        if (!value.patch) continue;
+        rmSync(join(state, patchPath(repository, page)), { force: true });
+        record.seen ??= {};
+        record.seen[page] = value.blobs;
+        delete record.pages[page];
+      }
       failures.push({ repository, message: String(error.stderr || error.message).trim().split('\n').at(-1) });
     }
-    scanned.set(repository, record);
+    // Keep a failed fetch recoverable on disk. Exclude it from this report.
+    scanned.set(repository, available ? record : { repository, pages: {} });
     saveJson(recordPath(repository), record);
   });
   // Changed tests anywhere come before the first review of an unchanged page. A
   // page that failed with these same bytes goes last, so it cannot hold up others.
   const order = ['tests changed', 'page changed', 'new'];
-  queue.sort((a, b) => a.retry - b.retry || order.indexOf(a.reason) - order.indexOf(b.reason) || a.repository.localeCompare(b.repository));
+  queue.sort((a, b) => a.retry - b.retry || order.indexOf(a.reason) - order.indexOf(b.reason) || b.priority - a.priority || a.repository.localeCompare(b.repository));
   const taken = queue.slice(0, limit), ready = [];
   const fail = (job, message) => {
     failures.push({ repository: job.repository, page: job.page, message });
@@ -202,10 +238,26 @@ export async function watch(config, state, { review, propose, remote = r => `git
   await pool(batches(ready), parallel, async group => {
     let results;
     try { results = await review(group.map(job => job.pair)); }
-    catch {
-      // One bad answer must not cost its neighbors. Ask once more, page by page.
-      results = await Promise.all(group.map(job => review([job.pair]).then(([result]) => result, error => ({ error }))));
+    catch (error) {
+      // Isolate a rejected batch without retrying single requests. Respect
+      // the configured worker limit even when an entire batch fails.
+      results = [];
+      for (const job of group) {
+        if (group.length === 1 || config.retryBatch === false) results.push({ error });
+        else {
+          try { results.push((await review([job.pair]))[0]); }
+          catch (cause) { results.push({ error: cause }); }
+        }
+      }
     }
+    if (!Array.isArray(results) || results.length !== group.length) {
+      for (const job of group) fail(job, 'Incomplete review batch');
+      return;
+    }
+    results = results.map(value => value?.error || (typeof value?.needsUpdate === 'boolean' &&
+      Array.isArray(value.findings) && value.findings.length &&
+      value.findings.every(f => f && ['error', 'warning', 'info'].includes(f.severity) && typeof f.message === 'string'))
+      ? value : { error: new Error('Invalid review result') });
     for (const [i, { error, needsUpdate, findings }] of results.entries()) {
       const job = group[i];
       if (error) {
@@ -239,7 +291,7 @@ export async function watch(config, state, { review, propose, remote = r => `git
   const contradicted = pages.filter(p => p.findings.some(f => f.severity === 'error')).length;
   const status = {
     finished: new Date().toISOString(), repositories: repositories.length,
-    mapped: summary.repositories.filter(r => Object.keys(r.pages).length).length,
+    mapped, reviewedRepositories: summary.repositories.filter(r => Object.keys(r.pages).length).length,
     pages: pages.length, contradicted, unchecked: pages.filter(p => p.needsUpdate).length - contradicted,
     reviewed, deferred: summary.deferred, failures: failures.length
   };

@@ -243,3 +243,75 @@ test('One refused answer costs one page, not its batch', async t => {
   assert.deepEqual(result.details, [{ repository: 'a/one', page: '1.md', message: 'review stopped: malformed answer' }]);
   assert.deepEqual(Object.keys(receipt('a/one').pages), ['2.md']);
 });
+
+test('Docs: A failed refresh, changed inputs or a missing file cannot count a prior review or offer its old patch.', async t => {
+  const { commit, run, state, receipt } = world(t);
+  const config = { repositories: ['a/one'] };
+  const propose = async () => 'correction';
+  commit('a/one', { ...project(80), 'README.md': 'Port 1' });
+  await run(config, { propose });
+  const patch = join(state, receipt('a/one').pages['README.md'].patch);
+  assert.equal(existsSync(patch), true);
+  commit('a/one', { 'test/port.test.js': 'assert(port() === 81)' });
+  const failed = await run(config, { review: async () => { throw new Error('offline'); } });
+  assert.deepEqual([failed.pages, failed.contradicted, failed.failures], [0, 0, 1]);
+  assert.equal(existsSync(patch), false);
+  assert.doesNotMatch(readFileSync(join(state, 'report.md'), 'utf8'), /asserts 80/);
+  assert.equal((await run(config, { propose })).contradicted, 1);
+  assert.equal(receipt('a/one').pages['README.md'].reason, 'tests changed');
+  rmSync(join(state, 'git/a/one.git'), { recursive: true });
+  rmSync(join(state, '../remote/a/one'), { recursive: true });
+  const offline = await run(config);
+  assert.deepEqual([offline.pages, offline.failures], [0, 1]);
+  const { 'test/port.test.js': omitted, ...incomplete } = project(81);
+  assert.equal(existsSync(patch), false);
+  commit('a/one', incomplete);
+  const missing = await run(config);
+  assert.deepEqual([missing.pages, missing.failures], [0, 1]);
+  assert.equal(existsSync(patch), false);
+});
+
+test('Docs: A project with no map or a malformed map is reported as unreviewed.', async t => {
+  const { commit, run, requests } = world(t);
+  commit('a/one', { 'README.md': 'Port 80' });
+  commit('b/two', project(90, { 'README.md': [] }));
+  commit('c/three', project(100, { 'README.md': ['README.md'] }));
+  const result = await run({ repositories: ['a/one', 'b/two', 'c/three'] });
+  assert.deepEqual([result.failures, result.mapped, result.pages, requests.length], [3, 0, 0, 0]);
+});
+
+test('Docs: On the first pass, each project gets a turn before another gets a second page.', async t => {
+  const { commit, run, requests } = world(t);
+  for (const name of ['a/one', 'b/two', 'c/three']) {
+    commit(name, { ...project(1, { 'README.md': ['test/port.test.js'], 'other.md': ['test/port.test.js'] }), 'other.md': 'Port 1' });
+  }
+  const config = { repositories: ['a/one', 'b/two', 'c/three'], limit: 2, parallel: 1 };
+  const first = await run(config);
+  assert.deepEqual([first.mapped, first.pages, first.deferred], [3, 2, 4]);
+  assert.deepEqual(requests, [['README.md'], ['README.md']]);
+  const second = await run(config);
+  assert.deepEqual([second.reviewedRepositories, second.pages, second.deferred], [3, 4, 2]);
+  assert.deepEqual(requests, [['README.md'], ['other.md']]);
+  commit('a/one', { 'test/port.test.js': 'assert(port() === 2)' });
+  const deferred = await run({ ...config, limit: 1 });
+  assert.deepEqual([deferred.pages, deferred.contradicted, deferred.deferred], [3, 1, 3]);
+});
+
+test('A partial review result cannot certify a batch or hide its missing pages', async t => {
+  const { commit, run } = world(t);
+  commit('a/one', { ...project(1, { 'README.md': ['test/port.test.js'], 'other.md': ['test/port.test.js'] }), 'other.md': 'Port 1' });
+  const config = { repositories: ['a/one'] };
+  const partial = await run(config, { review: async () => [] });
+  assert.deepEqual([partial.pages, partial.failures], [0, 2]);
+  assert.equal((await run(config)).reviewed, 2);
+});
+
+test('Docs: Turning off batch retries leaves a failed request due without making extra calls.', async t => {
+  const { commit, run } = world(t);
+  commit('a/one', { ...project(1, { 'README.md': ['test/port.test.js'], 'other.md': ['test/port.test.js'] }), 'other.md': 'Port 1' });
+  const config = { repositories: ['a/one'], retryBatch: false };
+  let calls = 0;
+  const failed = await run(config, { review: async () => { calls++; throw new Error('unavailable'); } });
+  assert.deepEqual([calls, failed.failures, failed.pages], [1, 2, 0]);
+  assert.equal((await run(config)).reviewed, 2);
+});
