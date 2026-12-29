@@ -40,6 +40,7 @@ assert.equal(expected.length, rows.length);
     // The request to sleep interrupts the wait, forcing cleanup of unfinished runs.
     const config = configuration({ ...env, INPUT_WAIT: String(wait) });
     const calls = [];
+    const sleeps = [];
     const ok = await run(config, {
       now: () => replies.length === 0 ? config.timeoutMs + offset : 0,
       fetchImpl: async (url, { method }) => {
@@ -47,15 +48,17 @@ assert.equal(expected.length, rows.length);
         return { ok: true, status: replies.length === 0 ? 204 : 200, json: async () => replies.shift() };
       },
       output: (_, value) => outputs.push(value),
-      sleep: async () => { throw Error('still pending'); }
+      sleep: async ms => { sleeps.push(ms); throw Error('still pending'); }
     }).then(() => true, () => false);
-    assert.match(expected[k], /^(true|false) (true|false)$/, 'invalid oracle output at vector ' + k);
-    const [accept, cancel] = expected[k].split(' ');
+    assert.match(expected[k], /^(true|false) (true|false) (true|false)$/, 'invalid oracle output at vector ' + k);
+    const [accept, cancel, poll] = expected[k].split(' ');
     assert.equal(String(ok), accept, 'verdict at vector ' + k);
+    // A required, unfinished check has exactly one millisecond left in these vectors.
+    assert.deepEqual(sleeps, poll === 'true' ? [-offset] : [], 'polling at vector ' + k);
     const routes = ['POST ' + config.base + '/workflows/CI/dispatch', 'GET ' + config.base + '/runs/42'];
     if (cancel === 'true') routes.push('POST ' + config.base + '/runs/42/cancel');
     assert.deepEqual(calls, routes, 'cleanup at vector ' + k);
     for (const value of outputs) assert.doesNotMatch(String(value), /[\r\n]/);
   }
-  console.log(rows.length, 'Lean verdict and cleanup comparisons and invalid SHA mutations');
+  console.log(rows.length, 'Lean verdict, polling and cleanup comparisons and invalid SHA mutations');
 })();

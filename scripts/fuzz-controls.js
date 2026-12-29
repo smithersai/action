@@ -10,6 +10,8 @@ const path = require('node:path');
 const source = fs.readFileSync('dist/index.js', 'utf8');
 const mutations = [
   ['late verdict', 'now() >= deadline', 'now() > deadline', 'verdict'],
+  ['skipped poll', 'await sleep(', "throw Error('early rejection'); await sleep(", 'polling'],
+  ['unbounded poll', 'Math.min(config.pollMs, deadline - now())', 'config.pollMs', 'polling'],
   ['missed cancellation', 'id > 0 && !terminal', 'id > 0 && false', 'cleanup'],
   ['terminal cancellation', 'id > 0 && !terminal', 'id > 0', 'cleanup'],
   ['wrong run', '/runs/${id}/cancel', '/runs/${id + 1}/cancel', 'cleanup'],

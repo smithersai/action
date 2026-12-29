@@ -11,5 +11,7 @@ def main : IO Unit := do
       let timely := t == "1"
       let ok := timely && accept (i == "1") (s == "1") (w == "1") r
       let cancel := cancelAfterPoll (i == "1") (s == "1") (w == "1") timely r
-      IO.println s!"{ok} {cancel}"
+      -- By modeDifference, only unfinished matching runs distinguish the two modes.
+      let poll := w == "1" && timely && accept (i == "1") (s == "1") false r && !ok
+      IO.println s!"{ok} {cancel} {poll}"
     | _ => throw (IO.userError "invalid vector")
