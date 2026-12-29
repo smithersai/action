@@ -115,7 +115,9 @@ test('Docs: One model request never mixes repositories, and a file that matches 
   const { commit, run, requests } = world(t);
   commit('a/one', project(80));
   commit('b/two', project(90));
-  const secrets = ['ghp_' + 'a'.repeat(36), 'github_pat_' + 'a'.repeat(30), 'AKIA' + 'A'.repeat(16), 'xoxb-' + '1'.repeat(24), 'sk-' + 'a'.repeat(40), '-----BEGIN RSA PRIVATE KEY-----'];
+  // Construct the synthetic marker at runtime so this suite can itself be reviewed.
+  const pemHeader = ['-----BEGIN', 'RSA', 'PRIVATE', 'KEY-----'].join(' ');
+  const secrets = ['ghp_' + 'a'.repeat(36), 'github_pat_' + 'a'.repeat(30), 'AKIA' + 'A'.repeat(16), 'xoxb-' + '1'.repeat(24), 'sk-' + 'a'.repeat(40), pemHeader];
   const held = secrets.map((secret, i) => ['c/' + i, secret, i % 2 ? 'README.md' : 'test/port.test.js']);
   for (const [name, secret, path] of held) commit(name, { ...project(70), [path]: project(70)[path] + ' ' + secret });
   const result = await run({ repositories: ['a/one', 'b/two', ...held.map(([name]) => name)] });

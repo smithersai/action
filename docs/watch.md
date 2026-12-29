@@ -11,15 +11,15 @@ no checkout, runs no repository code and pushes nothing.
 - The page limit defers work instead of dropping it, and changed tests go first. [Test](../test/watch.test.js#L87)
 - A failed review, a missing test or an unreachable repository is reported and stays due. [Test](../test/watch.test.js#L102)
 - One model request never mixes repositories, and a file that matches a known credential format is never sent. [Test](../test/watch.test.js#L114)
-- The report says why a contradicted page has no drafted correction. [Test](../test/watch.test.js#L126)
-- A map in the config covers a repository that has none. A changed test goes first even if its page was never reviewed. [Test](../test/watch.test.js#L153)
-- A failed refresh, changed inputs or a missing file cannot count a prior review or offer its old patch. [Test](../test/watch.test.js#L247)
-- A project with no map or a malformed map is reported as unreviewed. [Test](../test/watch.test.js#L274)
-- On the first pass, each project gets a turn before another gets a second page. [Test](../test/watch.test.js#L283)
-- Turning off batch retries leaves a failed request due without making extra calls. [Test](../test/watch.test.js#L309)
-- A suite exclusion removes the test from review. A page with no active tests loses its verdict and patch. [Test](../test/watch.test.js#L319)
-- Unlinked guides and possible tests stay on the work list until mapped or removed. Their contents stay out of model requests. [Test](../test/watch.test.js#L375)
-<!-- tests c35798216cf30f7ccc210fae4037e79953b71adee9c4ca7388e98ebdc97b98e5 -->
+- The report says why a contradicted page has no drafted correction. [Test](../test/watch.test.js#L128)
+- A map in the config covers a repository that has none. A changed test goes first even if its page was never reviewed. [Test](../test/watch.test.js#L155)
+- A failed refresh, changed inputs or a missing file cannot count a prior review or offer its old patch. [Test](../test/watch.test.js#L249)
+- A project with no map or a malformed map is reported as unreviewed. [Test](../test/watch.test.js#L276)
+- On the first pass, each project gets a turn before another gets a second page. [Test](../test/watch.test.js#L285)
+- Turning off batch retries leaves a failed request due without making extra calls. [Test](../test/watch.test.js#L311)
+- A suite exclusion removes the test from review. A page with no active tests loses its verdict and patch. [Test](../test/watch.test.js#L321)
+- Unlinked guides and possible tests stay on the work list until mapped or removed. Their contents stay out of model requests. [Test](../test/watch.test.js#L377)
+<!-- tests 81b1662820acc5dc73a09e6b8de54d35ab74c06d5e4583e6c90d88e7fe7884f5 -->
 <!-- /smithers:examples -->
 
 ## Run it
