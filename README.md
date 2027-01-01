@@ -57,7 +57,7 @@ jobs:
 
 Declare `on.manualDispatch()` on the Cloud workflow. The action calls `POST /api/repos/{owner}/{repo}/workflows/{name}/dispatch` with `{ref, inputs}`, then polls `GET /api/repos/{owner}/{repo}/runs/{id}`. It does not upload code, configure mirrors, create repositories, or deploy your service.
 
-The action verifies `trigger_commit_sha` against the GitHub event commit. For `pull_request`, this is the PR head SHA and branch (`pull_request.head.sha` from `GITHUB_EVENT_PATH`), not the generated merge commit. Synchronize that branch to Cloud before dispatch. The action rejects fork PRs and pull_request_target events, even with an explicit SHA. Keep credentials out of untrusted jobs.
+The action verifies `trigger_commit_sha` against the GitHub event commit. For `pull_request`, it expects `pull_request.head.sha` from the event file. Unless you set `ref`, the action uses `GITHUB_HEAD_REF` or, if that is empty, `pull_request.head.ref` from the same event. Synchronize that branch to Cloud before dispatch. The action rejects fork PRs and `pull_request_target` events, even with an explicit SHA. Keep credentials out of untrusted jobs.
 
 ## Inputs
 
@@ -99,11 +99,12 @@ Set the GitHub job `timeout-minutes` a few minutes above the action's `timeout-m
 ## Tested examples
 
 <!-- smithers:examples -->
-- Without a branch or an explicit ref, the action dispatches on `main`. [Test](test/config.test.js#L166)
+- Without a branch or an explicit ref, the action dispatches on `main`. [Test](test/config.test.js#L175)
 - With `wait: false`, the first status check still verifies the revision. [Test](test/action.test.js#L59)
 - A dispatch that returns multiple runs fails before polling. [Test](test/polling.test.js#L106)
 - Pull requests use the head revision and preserve typed workflow inputs. [Test](test/entrypoint.test.js#L64)
-<!-- tests 30c1ef7d4101b51e906a95605183e1e342885e560ad79498ec15c2a2fe084377 -->
+- Without `GITHUB_HEAD_REF`, a pull request uses its event branch instead of the merge ref. [Test](test/entrypoint.test.js#L75)
+<!-- tests 74b6ab9ba1dfd657eee961fa24cc9b1f17d0747e72b871ea0674c7c7c23a0a1b -->
 <!-- /smithers:examples -->
 
 See [how to refresh these examples and check the prose with Smithers](docs/README.md).

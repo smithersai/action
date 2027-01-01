@@ -163,6 +163,15 @@ test('ref: an empty GITHUB_HEAD_REF on push falls back to GITHUB_REF_NAME', () =
   assert.equal(configure({ GITHUB_HEAD_REF: '', GITHUB_REF_NAME: 'topic' }).ref, 'topic');
 });
 
+test('ref: a PR event branch respects explicit overrides and runner defaults', t => {
+  const event = pullRequest(t, payload({ ref: 'feature/from-event' }));
+  assert.equal(configure({ ...event, INPUT_REF: 'release' }).ref, 'release');
+  assert.equal(configure({ ...event, GITHUB_HEAD_REF: '' }).ref, 'feature/from-event');
+  for (const ref of [undefined, ' ', 123]) {
+    assert.equal(configure(pullRequest(t, payload({ ref }))).ref, 'trunk');
+  }
+});
+
 test('Docs: Without a branch or an explicit ref, the action dispatches on `main`.', () => {
   assert.equal(configure({ INPUT_REF: '', GITHUB_HEAD_REF: '', GITHUB_REF_NAME: '' }).ref, 'main');
 });

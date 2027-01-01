@@ -97,6 +97,11 @@ checks the claim. Exit status 2 means some page was not reviewed, and
 `report.md` says why. To stop scheduled runs, create a file named `pause` in
 the state directory.
 
+Each proposed correction must quote a passage that occurs exactly once on
+the original page. If a quote is missing or ambiguous, or two edits overlap,
+the watcher skips the entire patch and explains why in `report.md`. The
+review findings remain available.
+
 The model reads page and test text, including text from private repositories.
 List only repositories you may send to that provider. A file that matches a
 known credential format is not sent, and other text shaped like a credential is

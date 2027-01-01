@@ -31,7 +31,7 @@ function invoke(t, replies, overrides = {}) {
   fs.writeFileSync(file('outputs'), 'other=value\n');
   fs.writeFileSync(file('summary'), '## CI\n');
   fs.writeFileSync(file('event'), JSON.stringify({ pull_request: { head: {
-    sha, repo: { full_name: 'demo/app' }
+    sha, ref: 'topic/from-event', repo: { full_name: 'demo/app' }
   }}}));
   const result = spawnSync(process.execPath, ['--require', file('preload.cjs'), require.resolve('../dist')], {
     cwd: dir, encoding: 'utf8', timeout: 15_000,
@@ -70,6 +70,14 @@ test('Docs: Pull requests use the head revision and preserve typed workflow inpu
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.calls[0], { method: 'POST', url: base + '/workflows/Build%20%2F%20%CE%BB/dispatch',
     body: { ref: 'topic/one', inputs } });
+});
+
+test('Docs: Without `GITHUB_HEAD_REF`, a pull request uses its event branch instead of the merge ref.', t => {
+  const r = invoke(t, [dispatched, poll('success')], {
+    GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: 'c'.repeat(40), GITHUB_REF_NAME: '35/merge'
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.calls[0].body.ref, 'topic/from-event');
 });
 
 test('a failing terminal run publishes its failure before exiting nonzero', t => {

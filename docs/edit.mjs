@@ -3,17 +3,28 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Every edit must name text that occurs once, so a wrong guess fails instead of landing elsewhere.
+// Locate every quote on the original page so replacements cannot change later matches.
 export function applyEdits(text, edits) {
   if (!Array.isArray(edits)) throw new Error('Expected an array of edits');
-  for (const edit of edits) {
+  const ranges = edits.map(edit => {
     const { find, replace } = edit ?? {};
     if (typeof find !== 'string' || !find || typeof replace !== 'string') throw new Error('Expected find and replace text');
-    if (text.split(find).length !== 2) throw new Error('Edit text must occur exactly once: ' + JSON.stringify(find.slice(0, 80)));
-    text = text.replace(find, () => replace);
+    const start = text.indexOf(find);
+    if (start < 0 || start !== text.lastIndexOf(find)) {
+      throw new Error('Edit text must occur exactly once: ' + JSON.stringify(find.slice(0, 80)));
+    }
+    return { start, end: start + find.length, replace };
+  }).sort((a, b) => a.start - b.start);
+
+  let result = '', cursor = 0;
+  for (const { start, end, replace } of ranges) {
+    if (start < cursor) throw new Error('Edits overlap on the original page');
+    result += text.slice(cursor, start) + replace;
+    cursor = end;
   }
-  if (!text.trim()) throw new Error('The edits empty the page');
-  return text;
+  result += text.slice(cursor);
+  if (!result.trim()) throw new Error('The edits empty the page');
+  return result;
 }
 
 export function unifiedDiff(path, before, after) {

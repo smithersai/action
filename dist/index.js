@@ -18,7 +18,7 @@ function configuration(env) {
   }
   const workflow = input('workflow', 'CI');
   if (!workflow || workflow === '.' || workflow === '..') throw new Error('Invalid workflow name.');
-  const ref = input('ref', env.GITHUB_HEAD_REF || env.GITHUB_REF_NAME || 'main');
+  let eventRef;
   let sha = input('sha', env.GITHUB_SHA);
   if (env.GITHUB_EVENT_NAME === 'pull_request_target') throw new Error('Privileged PR events are unsupported.');
   if (env.GITHUB_EVENT_NAME === 'pull_request') {
@@ -26,9 +26,11 @@ function configuration(env) {
     const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
     const head = event.pull_request?.head;
     if (!env.GITHUB_REPOSITORY || head?.repo?.full_name !== env.GITHUB_REPOSITORY) throw new Error('Untrusted PR repository.');
+    if (typeof head.ref === 'string') eventRef = head.ref.trim();
     sha = input('sha') || head.sha;
     if (!sha) throw new Error('The pull_request event has no head SHA.');
   }
+  const ref = input('ref', env.GITHUB_HEAD_REF || eventRef || env.GITHUB_REF_NAME || 'main');
   if (typeof sha !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha)) throw new Error('sha must be a full commit object ID.');
   let inputs;
   try { inputs = JSON.parse(input('inputs-json', '{}')); }

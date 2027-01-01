@@ -100,6 +100,23 @@ test('a proposed correction is a patch against the page and leaves other text al
     claude(t, [{ find: 'not on the page', replace: 'x' }], 'The sum is four.')), /exactly once/);
 });
 
+test('a draft can swap two values that each occur once in the original page', async t => {
+  const wrong = { ...page, doc: { ...page.doc, contents: 'The sum is four. The next value is three.\n' } };
+  const findings = [{ file: 'README.md', line: 1, message: 'values are reversed', severity: 'error' }];
+  const runtime = claude(t, [{ find: 'three', replace: 'four' }, { find: 'four', replace: 'three' }], 'The sum is four.');
+  const patch = await proposeEdit(process.cwd(), wrong, findings, 'claude-fixture', runtime);
+  assert.match(patch, /^\+The sum is three\. The next value is four\.$/m);
+});
+
+test('a draft rejects overlapping or ambiguous matches and text introduced by an earlier edit', async t => {
+  const wrong = { ...page, doc: { ...page.doc, contents: 'The sum is 111.\n' } };
+  const findings = [{ file: 'README.md', line: 1, message: 'asserts three', severity: 'error' }];
+  const draft = edits => proposeEdit(process.cwd(), wrong, findings, 'claude-fixture', claude(t, edits, 'The sum is 111.'));
+  await assert.rejects(draft([{ find: '11', replace: '3' }]), /exactly once/);
+  await assert.rejects(draft([{ find: '111', replace: '3' }, { find: '3', replace: '4' }]), /exactly once/);
+  await assert.rejects(draft([{ find: '111', replace: '3' }, { find: 'is 111', replace: 'is 4' }]), /overlap/);
+});
+
 test('a finding on a mapped test counts against its page, and one outside every page is refused', async t => {
   const on = file => [{ file, line: 1, message: 'asserts three', severity: 'error' }];
   const [result] = await reviewBatch(process.cwd(), [page], 'gpt-fixture', fixture(t, on('page-1/test/sum.test.js')));
