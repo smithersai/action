@@ -106,3 +106,54 @@ theorem cleanupDifference (i s timely : Bool) (r : String) :
 
 #print axioms requiredCleanup
 #print axioms cleanupDifference
+
+namespace PollDeadline
+
+inductive Outcome where
+  | cancel
+  | lateSuccess
+  | success
+
+structure Progress where
+  decode : Nat     -- Time to fetch and decode an unfinished status.
+  oversleep : Nat  -- Extra time before the requested sleep actually returns.
+
+/-- Required check with matching IDs and revisions. Start the clock at dispatch.
+The last response reports success. Assume integer times, immediate reporting
+and no transport errors or interruptions. -/
+def monitor (deadline interval finalCost elapsed : Nat) (progress : List Progress) : Outcome :=
+  if elapsed ≥ deadline then .cancel
+  else match progress with
+    | [] => if elapsed + finalCost < deadline then .success else .lateSuccess
+    | step :: rest =>
+      let decoded := elapsed + step.decode
+      if decoded ≥ deadline then .cancel
+      else
+        let delay := min interval (deadline - decoded)
+        monitor deadline interval finalCost (decoded + delay + step.oversleep) rest
+
+/-- The uncapped schedule determines both cutoffs for any number of polls.
+Missing the last request cancels the run. A late decoded success fails without
+cancelling the completed run. Initially elapsed is the dispatch cost. -/
+theorem schedule (deadline interval finalCost elapsed : Nat) (progress : List Progress) :
+    monitor deadline interval finalCost elapsed progress =
+      let costs := progress.map fun step => step.decode + step.oversleep
+      let start := elapsed + costs.sum + progress.length * interval
+      if start ≥ deadline then .cancel
+      else if start + finalCost < deadline then .success else .lateSuccess := by
+  induction progress generalizing elapsed with
+  | nil => simp [monitor]
+  | cons step rest ih =>
+    rw [monitor]
+    simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul]
+    split
+    · rw [ite_eq_left (by omega)]
+    · split
+      · rw [ite_eq_left (by omega)]
+      · simp only [ih]
+        repeat' split
+        all_goals first | rfl | omega
+
+#print axioms schedule
+
+end PollDeadline
